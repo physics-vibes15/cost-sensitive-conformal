@@ -71,11 +71,6 @@ Marketing, Adult/Census Income, APS Failure (industrial), Diabetes130US
 (healthcare), MiniBooNE (physics), and the ULB credit-card fraud set. Sizes range
 from 30k to 285k rows; minority prevalence from 0.17% to 28%.
 
-## Reproducing the paper
-
-The numbers, tables, and figures in `paper/` come from a 10-seed run of
-`run_all.py`. To rebuild the PDF, upload `paper/paper.tex` and the two figures to
-Overleaf (or run `pdflatex` locally) and compile with pdfLaTeX.
 
 ## Notes for collaborators
 
