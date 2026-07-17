@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+
+ConformalMode = Literal["marginal", "mondrian"]
+
+
+def conformal_quantile(scores: np.ndarray, alpha: float) -> float:
+    """Finite-sample split-conformal quantile for nonconformity scores."""
+    scores = np.asarray(scores, dtype=float)
+    if scores.ndim != 1 or scores.size == 0:
+        raise ValueError("scores must be a non-empty 1D array")
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be in (0, 1)")
+
+    sorted_scores = np.sort(scores)
+    k = int(np.ceil((scores.size + 1) * (1.0 - alpha)))
+    k = min(max(k, 1), scores.size)
+    return float(sorted_scores[k - 1])
+
+
+@dataclass(frozen=True)
+class ConformalPredictor:
+    """Split conformal predictor for binary probabilistic classifiers."""
+
+    alpha: float
+    mode: ConformalMode = "marginal"
+    class_thresholds: tuple[float, float] | None = None
+    marginal_threshold: float | None = None
+
+    @classmethod
+    def fit(
+        cls,
+        cal_proba: np.ndarray,
+        cal_y: np.ndarray,
+        alpha: float,
+        mode: ConformalMode,
+    ) -> "ConformalPredictor":
+        cal_proba = _validate_proba(cal_proba)
+        cal_y = np.asarray(cal_y, dtype=int)
+        if set(np.unique(cal_y)) - {0, 1}:
+            raise ValueError("cal_y must contain binary labels encoded as 0/1")
+
+        true_class_scores = 1.0 - cal_proba[np.arange(cal_y.size), cal_y]
+
+        if mode == "marginal":
+            return cls(
+                alpha=alpha,
+                mode=mode,
+                marginal_threshold=conformal_quantile(true_class_scores, alpha),
+            )
+
+        if mode == "mondrian":
+            thresholds: list[float] = []
+            for label in (0, 1):
+                label_scores = true_class_scores[cal_y == label]
+                if label_scores.size == 0:
+                    raise ValueError(f"calibration split has no class {label} examples")
+                thresholds.append(conformal_quantile(label_scores, alpha))
+            return cls(alpha=alpha, mode=mode, class_thresholds=tuple(thresholds))
+
+        raise ValueError(f"unsupported conformal mode: {mode}")
+
+    def predict_mask(self, proba: np.ndarray) -> NDArray[np.bool_]:
+        """Return an (n_samples, 2) mask indicating which labels are in each set."""
+        proba = _validate_proba(proba)
+        scores = 1.0 - proba
+        if self.mode == "marginal":
+            if self.marginal_threshold is None:
+                raise ValueError("marginal predictor has no threshold")
+            return scores <= self.marginal_threshold
+
+        if self.class_thresholds is None:
+            raise ValueError("mondrian predictor has no class thresholds")
+        return scores <= np.asarray(self.class_thresholds, dtype=float)
+
+    def predict_sets(self, proba: np.ndarray) -> list[frozenset[int]]:
+        mask = self.predict_mask(proba)
+        return [frozenset(np.flatnonzero(row).astype(int).tolist()) for row in mask]
+
+
+def _validate_proba(proba: np.ndarray) -> np.ndarray:
+    proba = np.asarray(proba, dtype=float)
+    if proba.ndim != 2 or proba.shape[1] != 2:
+        raise ValueError("proba must have shape (n_samples, 2)")
+    if not np.all(np.isfinite(proba)):
+        raise ValueError("proba contains non-finite values")
+    return proba

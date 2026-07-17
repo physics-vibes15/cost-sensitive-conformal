@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+
+# Results / outputs (regenerate with run_all.py)
+conformal_results/
+results_*/
+*.csv
+!paper/results_table.csv
+
+# Large / licensed data (download via loaders instead)
+creditcard_2023.csv
+*.zip
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.bbl
+*.blg
+
+# OS
+.DS_Store
+Thumbs.db
