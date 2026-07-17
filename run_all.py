@@ -1,12 +1,3 @@
-# =============================================================================
-# Cost-Sensitive Conformal Prediction under Imbalance -- full reproducible run.
-# Regenerates EVERY table and figure in the paper, over all datasets.
-#   * 7 imbalanced datasets: auto-downloaded from OpenML
-#   * 1 balanced control (Credit-Card 2023): put creditcard_2023.csv beside this
-#     script (from kaggle.com/datasets/nelgiriyewithana/credit-card-fraud-detection-dataset-2023)
-# Paste into a Colab cell or run: python run_all.py   (CPU, ~3-4 min)
-# Outputs: results_table.csv, fig_minority_coverage.png, fig_deferral_sensitivity.png
-# =============================================================================
 import os, warnings, numpy as np, pandas as pd
 warnings.filterwarnings("ignore")
 from sklearn.datasets import fetch_openml
@@ -18,19 +9,14 @@ from sklearn.metrics import roc_auc_score, average_precision_score
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
 import datetime
 
-# ---- where to save results (so you never lose them) ---------------------------
-# Set OUTPUT_DIR to a fixed path if you want; otherwise it is chosen automatically:
-#   * on Google Colab  -> mounts your Google Drive and saves there (persists)
-#   * on your computer -> Desktop, else Documents, else Downloads, else home
-# Each run creates its own timestamped subfolder, so nothing gets overwritten.
-OUTPUT_DIR = None  # e.g. "/content/drive/MyDrive/my_results" or r"C:\\Users\\me\\Desktop"
+OUTPUT_DIR = None 
 
 def resolve_output_dir():
     if OUTPUT_DIR:
         base = OUTPUT_DIR
     else:
         try:
-            import google.colab  # running on Colab?
+            import google.colab  
             from google.colab import drive
             if not os.path.ismount("/content/drive"):
                 drive.mount("/content/drive")
@@ -53,7 +39,6 @@ SEEDS = [7, 19, 31, 42, 101, 202, 303, 404, 505, 606]; ALPHA = 0.10
 FN, FP = 10.0, 1.0
 DEFER_GRID = np.linspace(0, 2, 9)
 
-# (name, loader-kwargs or None for CSV, positive-rule, is_control)
 OPENML = [
     ("uci_default",    dict(data_id=42477),          lambda y: y.astype(str) == "1"),
     ("bank_marketing", dict(name="bank-marketing"),  lambda y: y.astype(str) == "2"),
@@ -97,7 +82,6 @@ def mondrian_cost_percase(mask, y, defer_cost=0.0):
 def fit_model(Xtr, ytr, seed):
     return make_pipeline(StandardScaler(with_mean=False), HistGradientBoostingClassifier(random_state=seed)).fit(Xtr, ytr)
 
-# assemble dataset list (control appended only if the CSV is present)
 datasets = [(n, "openml", kw, pos, False) for (n, kw, pos) in OPENML]
 if os.path.exists("creditcard_2023.csv"):
     datasets.append(("creditcard_2023", "csv", None, None, True))
@@ -146,7 +130,7 @@ print("\n== COST (deferral cost = 0), 95% CI on Mondrian cost, paired-bootstrap 
 print(tab[["dataset","b05","bc","mond_cost","mond_ab","ci_lo","ci_hi","p_mond_cheaper"]].to_string(index=False))
 tab.to_csv(os.path.join(OUT_DIR, "results_table.csv"), index=False)
 
-# ---- Figure 1: minority coverage, ALL datasets (control included), sorted ----
+
 t = tab.sort_values("marg_min").reset_index(drop=True); x = np.arange(len(t)); w = 0.38
 fig, ax = plt.subplots(figsize=(12, 4.6))
 ax.bar(x - w/2, t.marg_min, w, label="Marginal CP", color="#8899aa")
@@ -158,7 +142,6 @@ ax.set_ylabel("minority-class coverage")
 ax.set_title("Minority-class coverage: marginal CP fails under imbalance, class-conditional restores it  (*=balanced control)")
 ax.legend(); fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, "fig_minority_coverage.png"), dpi=150); plt.close(fig)
 
-# ---- Figure 2: deferral-cost sensitivity, IMBALANCED only (control is separable, cost~0) ----
 fig, ax = plt.subplots(figsize=(10, 5.5)); cm = plt.get_cmap("tab10")
 imb = tab[~tab.control].reset_index(drop=True)
 for i, r in imb.iterrows():
@@ -172,7 +155,6 @@ fig.tight_layout(); fig.savefig(os.path.join(OUT_DIR, "fig_deferral_sensitivity.
 print("\nSaved to:", OUT_DIR)
 for f in ("results_table.csv", "fig_minority_coverage.png", "fig_deferral_sensitivity.png"):
     print("   -", os.path.join(OUT_DIR, f))
-# On Colab, also offer a direct download to your computer:
 try:
     import google.colab
     from google.colab import files
