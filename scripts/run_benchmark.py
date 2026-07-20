@@ -2,20 +2,33 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import pickle
+import platform
+import subprocess
 import sys
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingClassifier
+import sklearn
+from sklearn.ensemble import (
+    AdaBoostClassifier,
+    ExtraTreesClassifier,
+    GradientBoostingClassifier,
+    HistGradientBoostingClassifier,
+    RandomForestClassifier,
+)
 from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import GaussianNB
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+from sklearn.isotonic import IsotonicRegression
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -47,6 +60,12 @@ from cost_conformal.plots import (
     plot_minority_coverage_by_dataset,
 )
 
+MODEL_CHOICES = ("hgb", "logreg", "rf", "et", "gb", "ada", "gnb")
+CALIBRATION_CHOICES = ("none", "sigmoid", "isotonic")
+CREDIT_DATASETS = {"uci_default", "credit_g"}
+CREDIT_FN_COSTS = (5.0, 10.0, 20.0)
+CREDIT_DEFER_COSTS = (0.0, 0.25, 0.5, 1.0)
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -69,8 +88,30 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=[7, 19, 31, 42, 101, 202, 303, 404, 505, 606],
     )
-    parser.add_argument("--model", choices=["hgb", "logreg"], default="hgb",
-                        help="Base classifier: hgb (scales to 100k+ rows) or logreg.")
+    parser.add_argument(
+        "--model",
+        choices=MODEL_CHOICES,
+        default="hgb",
+        help="Base classifier kept for backward compatibility.",
+    )
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        choices=MODEL_CHOICES,
+        help="Run multiple base classifiers. Overrides --model.",
+    )
+    parser.add_argument(
+        "--probability-calibration",
+        choices=CALIBRATION_CHOICES,
+        default="none",
+        help="Probability calibration kept for backward compatibility.",
+    )
+    parser.add_argument(
+        "--probability-calibrations",
+        nargs="+",
+        choices=CALIBRATION_CHOICES,
+        help="Run multiple probability-calibration settings. Overrides --probability-calibration.",
+    )
     parser.add_argument("--fp-cost", type=float, default=1.0)
     parser.add_argument("--fn-cost", type=float, default=10.0)
     parser.add_argument("--defer-cost", type=float, default=0.0)
@@ -108,7 +149,9 @@ def main() -> None:
 
     print(
         f"Benchmark start: {len(args.datasets) + int(bool(args.csv))} datasets, "
-        f"{len(args.seeds)} seeds, model={args.model}, output={args.output_dir}",
+        f"{len(args.seeds)} seeds, models={args.models or [args.model]}, "
+        f"calibrations={args.probability_calibrations or [args.probability_calibration]}, "
+        f"output={args.output_dir}",
         flush=True,
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -135,39 +178,60 @@ def main() -> None:
                 dataset_name=args.dataset_name,
             )
         )
+    write_manifest(args.output_dir / "run_manifest.json", args, datasets)
+    dataset_profile = profile_datasets(
+        datasets,
+        args.seeds,
+        args.probability_calibrations or [args.probability_calibration],
+    )
 
     method_rows: list[dict[str, float | str | int]] = []
     frontier_rows: list[dict[str, float | str | int]] = []
     deferral_rows: list[dict[str, float | str | int | bool]] = []
+    credit_scenario_rows: list[dict[str, float | str | int]] = []
 
     for dataset in datasets:
         for seed in args.seeds:
-            checkpoint = checkpoint_path(checkpoint_dir, dataset.name, seed, args)
-            if args.resume and checkpoint.exists():
-                print(f"Skipping {dataset.name} seed={seed}; checkpoint exists.", flush=True)
-                result = load_checkpoint(checkpoint)
-            else:
-                print(f"Running {dataset.name} seed={seed}...", flush=True)
-                result = run_one_dataset(
-                    dataset,
-                    seed,
-                    args.alpha,
-                    costs,
-                    defer_costs=args.defer_costs,
-                    bootstrap_samples=args.bootstrap_samples,
-                    bootstrap_seed=args.bootstrap_seed,
-                    raps_penalty=args.raps_penalty,
-                    review_capacity=args.review_capacity,
-                    model_name=args.model,
-                    frontier_alpha_min=args.frontier_alpha_min,
-                    frontier_alpha_max=args.frontier_alpha_max,
-                    frontier_steps=args.frontier_steps,
-                )
-                save_checkpoint(checkpoint, result)
-                print(f"Saved checkpoint: {checkpoint.name}", flush=True)
-            method_rows.extend(result["method_rows"])
-            frontier_rows.extend(result["frontier_rows"])
-            deferral_rows.extend(result["deferral_rows"])
+            for model_name in args.models or [args.model]:
+                for calibration_name in args.probability_calibrations or [args.probability_calibration]:
+                    checkpoint = checkpoint_path(
+                        checkpoint_dir, dataset.name, seed, model_name, calibration_name, args
+                    )
+                    if args.resume and checkpoint.exists():
+                        print(
+                            f"Skipping {dataset.name} seed={seed} model={model_name} "
+                            f"calibration={calibration_name}; checkpoint exists.",
+                            flush=True,
+                        )
+                        result = load_checkpoint(checkpoint)
+                    else:
+                        print(
+                            f"Running {dataset.name} seed={seed} model={model_name} "
+                            f"calibration={calibration_name}...",
+                            flush=True,
+                        )
+                        result = run_one_dataset(
+                            dataset,
+                            seed,
+                            args.alpha,
+                            costs,
+                            defer_costs=args.defer_costs,
+                            bootstrap_samples=args.bootstrap_samples,
+                            bootstrap_seed=args.bootstrap_seed,
+                            raps_penalty=args.raps_penalty,
+                            review_capacity=args.review_capacity,
+                            model_name=model_name,
+                            probability_calibration=calibration_name,
+                            frontier_alpha_min=args.frontier_alpha_min,
+                            frontier_alpha_max=args.frontier_alpha_max,
+                            frontier_steps=args.frontier_steps,
+                        )
+                        save_checkpoint(checkpoint, result)
+                        print(f"Saved checkpoint: {checkpoint.name}", flush=True)
+                    method_rows.extend(result["method_rows"])
+                    frontier_rows.extend(result["frontier_rows"])
+                    deferral_rows.extend(result["deferral_rows"])
+                    credit_scenario_rows.extend(result["credit_scenario_rows"])
 
     print("Building summary tables...", flush=True)
     method_table = pd.DataFrame(method_rows)
@@ -175,13 +239,28 @@ def main() -> None:
     deferral = pd.DataFrame(deferral_rows)
     method_summary = summarize_methods(method_table)
     deferral_summary = summarize_deferral(deferral)
+    stats = paired_method_tests(method_table, baseline="mondrian_cp")
+    cross_stats = cross_dataset_tests(method_summary, baseline="mondrian_cp")
+    credit_case = credit_default_case(method_summary, deferral_summary)
+    credit_scenarios = pd.DataFrame(credit_scenario_rows)
+    ablations = summarize_ablations(frontier, deferral_summary)
+    failures = failure_analysis(method_summary, deferral_summary)
+    model_summary = summarize_models(method_summary)
 
     print("Writing CSV outputs...", flush=True)
+    dataset_profile.to_csv(args.output_dir / "dataset_profile.csv", index=False)
     method_table.to_csv(args.output_dir / "method_table.csv", index=False)
     method_summary.to_csv(args.output_dir / "method_summary.csv", index=False)
     frontier.to_csv(args.output_dir / "frontier.csv", index=False)
     deferral.to_csv(args.output_dir / "deferral_table.csv", index=False)
     deferral_summary.to_csv(args.output_dir / "deferral_sensitivity.csv", index=False)
+    stats.to_csv(args.output_dir / "method_stat_tests.csv", index=False)
+    cross_stats.to_csv(args.output_dir / "cross_dataset_stat_tests.csv", index=False)
+    model_summary.to_csv(args.output_dir / "model_summary.csv", index=False)
+    credit_case.to_csv(args.output_dir / "credit_default_case.csv", index=False)
+    credit_scenarios.to_csv(args.output_dir / "credit_default_scenarios.csv", index=False)
+    ablations.to_csv(args.output_dir / "ablation_summary.csv", index=False)
+    failures.to_csv(args.output_dir / "failure_analysis.csv", index=False)
     print("Rendering plots...", flush=True)
     plot_coverage_bars(
         method_table,
@@ -200,6 +279,8 @@ def main() -> None:
 
     summary_cols = [
         "method",
+        "model",
+        "probability_calibration",
         "marginal_coverage",
         "coverage_class_0",
         "coverage_class_1",
@@ -207,23 +288,134 @@ def main() -> None:
         "abstention_rate",
         "mean_cost",
     ]
-    summary = method_table.groupby("method")[summary_cols[1:]].mean().reset_index()
+    summary = method_table.groupby(["model", "probability_calibration", "method"])[
+        summary_cols[3:]
+    ].mean().reset_index()
     print(summary[summary_cols].round(4).to_string(index=False))
     print(f"\nWrote outputs to {args.output_dir.resolve()}")
+
+
+def write_manifest(path: Path, args: argparse.Namespace, datasets: list[Dataset]) -> None:
+    manifest = {
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit(),
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "versions": {
+            "numpy": np.__version__,
+            "pandas": pd.__version__,
+            "sklearn": sklearn.__version__,
+        },
+        "args": vars(args) | {
+            "csv": str(args.csv) if args.csv else None,
+            "output_dir": str(args.output_dir),
+        },
+        "datasets": [
+            {
+                "name": dataset.name,
+                "n_samples": int(dataset.X.shape[0]),
+                "n_features": int(dataset.X.shape[1]),
+                "positive_rate": float(np.mean(dataset.y)),
+            }
+            for dataset in datasets
+        ],
+    }
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def git_commit() -> str | None:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return None
+
+
+def profile_datasets(
+    datasets: list[Dataset],
+    seeds: list[int],
+    calibrations: list[str],
+) -> pd.DataFrame:
+    rows = []
+    for dataset in datasets:
+        for seed in seeds:
+            X_train, X_tmp, y_train, y_tmp = train_test_split(
+                dataset.X,
+                dataset.y,
+                test_size=0.40,
+                stratify=dataset.y,
+                random_state=seed,
+            )
+            X_cal, X_test, y_cal, y_test = train_test_split(
+                X_tmp,
+                y_tmp,
+                test_size=0.50,
+                stratify=y_tmp,
+                random_state=seed + 1,
+            )
+            for calibration in calibrations:
+                if calibration == "none":
+                    y_model_train = y_train
+                    y_proba_cal = np.array([], dtype=int)
+                else:
+                    _, _, y_model_train, y_proba_cal = train_test_split(
+                        X_train,
+                        y_train,
+                        test_size=0.20,
+                        stratify=y_train,
+                        random_state=seed + 2,
+                    )
+                rows.append(
+                    {
+                        "dataset": dataset.name,
+                        "seed": seed,
+                        "probability_calibration": calibration,
+                        "n_samples": int(dataset.X.shape[0]),
+                        "n_features": int(dataset.X.shape[1]),
+                        "positive_rate": float(np.mean(dataset.y)),
+                        **split_profile("model_train", y_model_train),
+                        **split_profile("probability_calibration", y_proba_cal),
+                        **split_profile("conformal_calibration", y_cal),
+                        **split_profile("test", y_test),
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def split_profile(prefix: str, y: np.ndarray) -> dict[str, float | int]:
+    y = np.asarray(y, dtype=int)
+    return {
+        f"{prefix}_n": int(y.size),
+        f"{prefix}_class_0": int(np.sum(y == 0)),
+        f"{prefix}_class_1": int(np.sum(y == 1)),
+        f"{prefix}_positive_rate": float(np.mean(y)) if y.size else float("nan"),
+    }
 
 
 def checkpoint_path(
     checkpoint_dir: Path,
     dataset_name: str,
     seed: int,
+    model_name: str,
+    calibration_name: str,
     args: argparse.Namespace,
 ) -> Path:
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in dataset_name)
-    key = checkpoint_key(dataset_name, seed, args)
-    return checkpoint_dir / f"{safe_name}_seed{seed}_{key}.pkl"
+    key = checkpoint_key(dataset_name, seed, model_name, calibration_name, args)
+    return checkpoint_dir / f"{safe_name}_{model_name}_{calibration_name}_seed{seed}_{key}.pkl"
 
 
-def checkpoint_key(dataset_name: str, seed: int, args: argparse.Namespace) -> str:
+def checkpoint_key(
+    dataset_name: str,
+    seed: int,
+    model_name: str,
+    calibration_name: str,
+    args: argparse.Namespace,
+) -> str:
     payload = {
         "dataset": dataset_name,
         "seed": seed,
@@ -232,7 +424,8 @@ def checkpoint_key(dataset_name: str, seed: int, args: argparse.Namespace) -> st
         "positive_label": args.positive_label,
         "dataset_name": args.dataset_name,
         "alpha": args.alpha,
-        "model": args.model,
+        "model": model_name,
+        "probability_calibration": calibration_name,
         "fp_cost": args.fp_cost,
         "fn_cost": args.fn_cost,
         "defer_cost": args.defer_cost,
@@ -280,6 +473,7 @@ def run_one_dataset(
     raps_penalty: float,
     review_capacity: float,
     model_name: str,
+    probability_calibration: str,
     frontier_alpha_min: float,
     frontier_alpha_max: float,
     frontier_steps: int,
@@ -300,16 +494,46 @@ def run_one_dataset(
         random_state=seed + 1,
     )
 
+    if probability_calibration == "none":
+        X_model_train, y_model_train = X_train, y_train
+        X_proba_cal, y_proba_cal = None, None
+    else:
+        X_model_train, X_proba_cal, y_model_train, y_proba_cal = train_test_split(
+            X_train,
+            y_train,
+            test_size=0.20,
+            stratify=y_train,
+            random_state=seed + 2,
+        )
+
     log_step(dataset.name, seed, f"Fitting base {model_name} model")
     model, _ = make_model(model_name, seed)
-    model.fit(X_train, y_train)
+    model.fit(X_model_train, y_model_train)
 
     log_step(dataset.name, seed, "Predicting calibration/test probabilities")
-    cal_proba = model.predict_proba(X_cal)
-    test_proba = model.predict_proba(X_test)
+    cal_proba = calibrate_proba(
+        model,
+        X_proba_cal,
+        y_proba_cal,
+        X_cal,
+        probability_calibration,
+    )
+    test_proba = calibrate_proba(
+        model,
+        X_proba_cal,
+        y_proba_cal,
+        X_test,
+        probability_calibration,
+    )
 
     method_rows = []
     mondrian_mask = None
+    common = {
+        "dataset": dataset.name,
+        "seed": seed,
+        "model": model_name,
+        "probability_calibration": probability_calibration,
+    }
     for method_name, mode in [
         ("marginal_cp", "marginal"),
         ("mondrian_cp", "mondrian"),
@@ -320,7 +544,7 @@ def run_one_dataset(
         if mode == "mondrian":
             mondrian_mask = prediction_mask
         row = evaluate_prediction_mask(y_test, prediction_mask, costs)
-        row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
+        row.update(common | {"method": method_name, "alpha": alpha})
         method_rows.append(row)
 
     for method_name, penalty in [
@@ -332,7 +556,7 @@ def run_one_dataset(
             cal_proba, y_cal, alpha=alpha, penalty=penalty
         )
         row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
-        row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
+        row.update(common | {"method": method_name, "alpha": alpha})
         method_rows.append(row)
 
     log_step(dataset.name, seed, "Tuning cost-controlled Mondrian alpha")
@@ -350,11 +574,9 @@ def run_one_dataset(
     tuned_row = evaluate_prediction_mask(y_test, tuned_cp.predict_mask(test_proba), costs)
     tuned_row.update(
         {
-            "dataset": dataset.name,
-            "seed": seed,
             "method": "cost_controlled_mondrian",
             "alpha": tuned_alpha,
-        }
+        } | common
     )
     method_rows.append(tuned_row)
 
@@ -364,36 +586,44 @@ def run_one_dataset(
     threshold_row = evaluate_hard_predictions(y_test, threshold_pred, costs)
     threshold_row.update(
         {
-            "dataset": dataset.name,
-            "seed": seed,
             "method": "cost_tuned_threshold",
             "alpha": np.nan,
             "threshold": threshold,
-        }
+        } | common
     )
     method_rows.append(threshold_row)
 
     log_step(dataset.name, seed, "Fitting class-weighted baseline")
     weighted_model, weighted_final_step = make_model(model_name, seed)
-    sample_weight = balanced_sample_weight(y_train)
+    sample_weight = balanced_sample_weight(y_model_train)
     weighted_model.fit(
-        X_train,
-        y_train,
+        X_model_train,
+        y_model_train,
         **{f"{weighted_final_step}__sample_weight": sample_weight},
     )
-    weighted_cal_proba = weighted_model.predict_proba(X_cal)
-    weighted_test_proba = weighted_model.predict_proba(X_test)
+    weighted_cal_proba = calibrate_proba(
+        weighted_model,
+        X_proba_cal,
+        y_proba_cal,
+        X_cal,
+        probability_calibration,
+    )
+    weighted_test_proba = calibrate_proba(
+        weighted_model,
+        X_proba_cal,
+        y_proba_cal,
+        X_test,
+        probability_calibration,
+    )
     weighted_threshold = tune_cost_threshold(y_cal, weighted_cal_proba[:, 1], costs)
     weighted_pred = (weighted_test_proba[:, 1] >= weighted_threshold).astype(int)
     weighted_row = evaluate_hard_predictions(y_test, weighted_pred, costs)
     weighted_row.update(
         {
-            "dataset": dataset.name,
-            "seed": seed,
             "method": "class_weighted_threshold",
             "alpha": np.nan,
             "threshold": weighted_threshold,
-        }
+        } | common
     )
     method_rows.append(weighted_row)
 
@@ -403,14 +633,42 @@ def run_one_dataset(
     confidence_row = evaluate_prediction_mask(y_test, confidence_mask, costs)
     confidence_row.update(
         {
-            "dataset": dataset.name,
-            "seed": seed,
             "method": "confidence_rejector",
             "alpha": np.nan,
             "threshold": confidence_tau,
-        }
+        } | common
     )
     method_rows.append(confidence_row)
+
+    log_step(dataset.name, seed, "Tuning risk-controlled rejector")
+    risk_tau = tune_risk_controlled_tau(
+        y_cal, cal_proba, target_coverage=1.0 - alpha
+    )
+    risk_row = evaluate_prediction_mask(y_test, confidence_reject_mask(test_proba, risk_tau), costs)
+    risk_row.update(
+        {
+            "method": "risk_controlled_rejector",
+            "alpha": alpha,
+            "threshold": risk_tau,
+        } | common
+    )
+    method_rows.append(risk_row)
+
+    log_step(dataset.name, seed, "Tuning class-conditional rejector")
+    class_taus = tune_class_conditional_tau(
+        y_cal, cal_proba, target_coverage=1.0 - alpha
+    )
+    class_reject_row = evaluate_prediction_mask(
+        y_test, class_conditional_reject_mask(test_proba, class_taus), costs
+    )
+    class_reject_row.update(
+        {
+            "method": "class_conditional_rejector",
+            "alpha": alpha,
+            "threshold": float(np.mean(class_taus)),
+        } | common
+    )
+    method_rows.append(class_reject_row)
 
     if mondrian_mask is None:
         raise RuntimeError("Mondrian prediction mask was not computed")
@@ -423,12 +681,10 @@ def run_one_dataset(
     capacity_row = evaluate_prediction_mask(y_test, capacity_mask, costs)
     capacity_row.update(
         {
-            "dataset": dataset.name,
-            "seed": seed,
             "method": "capacity_limited_mondrian",
             "alpha": alpha,
             "review_capacity": review_capacity,
-        }
+        } | common
     )
     method_rows.append(capacity_row)
 
@@ -455,8 +711,7 @@ def run_one_dataset(
         )
         deferral_rows.append(
             {
-                "dataset": dataset.name,
-                "seed": seed,
+                **common,
                 "defer_cost": defer_cost,
                 "mondrian_cost": mondrian_metrics["mean_cost"],
                 "mondrian_abstain": mondrian_metrics["abstention_rate"],
@@ -484,8 +739,7 @@ def run_one_dataset(
             row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
             row.update(
                 {
-                    "dataset": dataset.name,
-                    "seed": seed,
+                    **common,
                     "method": method_name,
                     "alpha": float(frontier_alpha),
                 }
@@ -495,11 +749,23 @@ def run_one_dataset(
     threshold_frontier = threshold_row.copy()
     threshold_frontier.update({"method": "cost_tuned_threshold", "alpha": np.nan})
     frontier_rows.append(threshold_frontier)
+    credit_scenario_rows = credit_default_scenarios(
+        dataset.name,
+        seed,
+        model_name,
+        probability_calibration,
+        y_cal,
+        y_test,
+        cal_proba,
+        test_proba,
+        mondrian_mask,
+    )
 
     return {
         "method_rows": method_rows,
         "frontier_rows": frontier_rows,
         "deferral_rows": deferral_rows,
+        "credit_scenario_rows": credit_scenario_rows,
     }
 
 
@@ -512,6 +778,46 @@ def make_model(model_name: str, seed: int):
             ),
             "histgradientboostingclassifier",
         )
+    if model_name == "rf":
+        return (
+            make_pipeline(
+                RandomForestClassifier(
+                    n_estimators=300,
+                    min_samples_leaf=2,
+                    n_jobs=-1,
+                    class_weight=None,
+                    random_state=seed,
+                )
+            ),
+            "randomforestclassifier",
+        )
+    if model_name == "et":
+        return (
+            make_pipeline(
+                ExtraTreesClassifier(
+                    n_estimators=300,
+                    min_samples_leaf=2,
+                    n_jobs=-1,
+                    random_state=seed,
+                )
+            ),
+            "extratreesclassifier",
+        )
+    if model_name == "gb":
+        return (
+            make_pipeline(GradientBoostingClassifier(random_state=seed)),
+            "gradientboostingclassifier",
+        )
+    if model_name == "ada":
+        return (
+            make_pipeline(AdaBoostClassifier(random_state=seed)),
+            "adaboostclassifier",
+        )
+    if model_name == "gnb":
+        return (
+            make_pipeline(StandardScaler(), GaussianNB()),
+            "gaussiannb",
+        )
     return (
         make_pipeline(
             StandardScaler(),
@@ -523,6 +829,36 @@ def make_model(model_name: str, seed: int):
         ),
         "logisticregression",
     )
+
+
+def calibrate_proba(
+    model,
+    X_proba_cal: np.ndarray | None,
+    y_proba_cal: np.ndarray | None,
+    X: np.ndarray,
+    method: str,
+) -> np.ndarray:
+    proba = model.predict_proba(X)
+    if method == "none":
+        return proba
+    if X_proba_cal is None or y_proba_cal is None:
+        raise ValueError("probability calibration split is required")
+    if np.unique(y_proba_cal).size < 2:
+        return proba
+    cal_positive = model.predict_proba(X_proba_cal)[:, 1]
+    target_positive = proba[:, 1]
+    if method == "sigmoid":
+        calibrator = LogisticRegression(solver="lbfgs")
+        calibrator.fit(cal_positive.reshape(-1, 1), y_proba_cal)
+        positive = calibrator.predict_proba(target_positive.reshape(-1, 1))[:, 1]
+    elif method == "isotonic":
+        calibrator = IsotonicRegression(out_of_bounds="clip")
+        calibrator.fit(cal_positive, y_proba_cal)
+        positive = calibrator.predict(target_positive)
+    else:
+        raise ValueError(f"unsupported probability calibration: {method}")
+    positive = np.clip(positive, 0.0, 1.0)
+    return np.column_stack([1.0 - positive, positive])
 
 
 def balanced_sample_weight(y: np.ndarray) -> np.ndarray:
@@ -549,6 +885,46 @@ def tune_confidence_tau(
             )["mean_cost"]
         )
     return float(thresholds[int(np.argmin(losses))])
+
+
+def tune_risk_controlled_tau(
+    cal_y: np.ndarray,
+    cal_proba: np.ndarray,
+    target_coverage: float,
+    grid_size: int = 101,
+) -> float:
+    thresholds = np.linspace(0.5, 1.0, grid_size)
+    candidates = []
+    for tau in thresholds:
+        metrics = evaluate_prediction_mask(
+            cal_y, confidence_reject_mask(cal_proba, tau), CostMatrix()
+        )
+        if metrics["marginal_coverage"] >= target_coverage:
+            candidates.append((metrics["abstention_rate"], float(tau)))
+    return min(candidates)[1] if candidates else 1.0
+
+
+def tune_class_conditional_tau(
+    cal_y: np.ndarray,
+    cal_proba: np.ndarray,
+    target_coverage: float,
+    grid_size: int = 101,
+) -> tuple[float, float]:
+    pred = np.argmax(cal_proba, axis=1)
+    conf = np.max(cal_proba, axis=1)
+    thresholds = np.linspace(0.5, 1.0, grid_size)
+    taus = []
+    for label in (0, 1):
+        best = 1.0
+        for tau in thresholds:
+            automated = (pred == label) & (conf >= tau)
+            if not automated.any():
+                continue
+            if np.mean(cal_y[automated] == label) >= target_coverage:
+                best = float(tau)
+                break
+        taus.append(best)
+    return tuple(taus)
 
 
 def tune_cost_controlled_mondrian_alpha(
@@ -592,6 +968,20 @@ def confidence_reject_mask(proba: np.ndarray, tau: float) -> np.ndarray:
     return mask
 
 
+def class_conditional_reject_mask(
+    proba: np.ndarray,
+    taus: tuple[float, float],
+) -> np.ndarray:
+    pred = np.argmax(proba, axis=1)
+    confidence = np.max(proba, axis=1)
+    tau_by_pred = np.asarray(taus, dtype=float)[pred]
+    confident = confidence >= tau_by_pred
+    mask = np.ones_like(proba, dtype=bool)
+    mask[confident] = False
+    mask[np.flatnonzero(confident), pred[confident]] = True
+    return mask
+
+
 def capacity_limited_mask(
     prediction_mask: np.ndarray,
     proba: np.ndarray,
@@ -612,6 +1002,46 @@ def capacity_limited_mask(
     return mask
 
 
+def credit_default_scenarios(
+    dataset_name: str,
+    seed: int,
+    model_name: str,
+    probability_calibration: str,
+    y_cal: np.ndarray,
+    y_test: np.ndarray,
+    cal_proba: np.ndarray,
+    test_proba: np.ndarray,
+    mondrian_mask: np.ndarray,
+) -> list[dict[str, float | str | int]]:
+    if dataset_name not in CREDIT_DATASETS:
+        return []
+    rows = []
+    for fn_cost in CREDIT_FN_COSTS:
+        for defer_cost in CREDIT_DEFER_COSTS:
+            costs = CostMatrix(false_positive=1.0, false_negative=fn_cost, defer=defer_cost)
+            threshold = tune_cost_threshold(y_cal, cal_proba[:, 1], costs)
+            threshold_pred = (test_proba[:, 1] >= threshold).astype(int)
+            for method, metrics in [
+                ("mondrian_cp", evaluate_prediction_mask(y_test, mondrian_mask, costs)),
+                ("cost_tuned_threshold", evaluate_hard_predictions(y_test, threshold_pred, costs)),
+            ]:
+                rows.append(
+                    {
+                        "dataset": dataset_name,
+                        "seed": seed,
+                        "model": model_name,
+                        "probability_calibration": probability_calibration,
+                        "method": method,
+                        "fn_cost": fn_cost,
+                        "fp_cost": 1.0,
+                        "defer_cost": defer_cost,
+                        "threshold": threshold if method == "cost_tuned_threshold" else np.nan,
+                        **metrics,
+                    }
+                )
+    return rows
+
+
 def summarize_methods(method_table: pd.DataFrame) -> pd.DataFrame:
     metric_cols = [
         "marginal_coverage",
@@ -622,8 +1052,16 @@ def summarize_methods(method_table: pd.DataFrame) -> pd.DataFrame:
         "mean_cost",
     ]
     rows = []
-    for (dataset, method), group in method_table.groupby(["dataset", "method"]):
-        row = {"dataset": dataset, "method": method, "n_seeds": int(group["seed"].nunique())}
+    for (dataset, model, calibration, method), group in method_table.groupby(
+        ["dataset", "model", "probability_calibration", "method"]
+    ):
+        row = {
+            "dataset": dataset,
+            "model": model,
+            "probability_calibration": calibration,
+            "method": method,
+            "n_seeds": int(group["seed"].nunique()),
+        }
         for metric in metric_cols:
             mean, lo, hi = mean_ci(group[metric].to_numpy(dtype=float))
             row[f"{metric}_mean"] = mean
@@ -635,11 +1073,15 @@ def summarize_methods(method_table: pd.DataFrame) -> pd.DataFrame:
 
 def summarize_deferral(deferral: pd.DataFrame) -> pd.DataFrame:
     rows = []
-    for (dataset, defer_cost), group in deferral.groupby(["dataset", "defer_cost"]):
+    for (dataset, model, calibration, defer_cost), group in deferral.groupby(
+        ["dataset", "model", "probability_calibration", "defer_cost"]
+    ):
         diff_mean, diff_lo, diff_hi = mean_ci(group["cost_diff"].to_numpy(dtype=float))
         rows.append(
             {
                 "dataset": dataset,
+                "model": model,
+                "probability_calibration": calibration,
                 "defer_cost": defer_cost,
                 "n_seeds": int(group["seed"].nunique()),
                 "mondrian_cost": float(group["mondrian_cost"].mean()),
@@ -653,6 +1095,253 @@ def summarize_deferral(deferral: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def paired_method_tests(method_table: pd.DataFrame, baseline: str) -> pd.DataFrame:
+    metrics = ["coverage_class_1", "mean_cost", "abstention_rate"]
+    rows = []
+    keys = ["dataset", "model", "probability_calibration", "seed"]
+    for (dataset, model, calibration), group in method_table.groupby(
+        ["dataset", "model", "probability_calibration"]
+    ):
+        wide = group.pivot_table(index=keys, columns="method", values=metrics)
+        if baseline not in wide["mean_cost"]:
+            continue
+        for method in group["method"].drop_duplicates():
+            if method == baseline:
+                continue
+            for metric in metrics:
+                if method not in wide[metric]:
+                    continue
+                diff = (wide[metric][baseline] - wide[metric][method]).dropna().to_numpy()
+                if diff.size == 0:
+                    continue
+                mean, lo, hi = mean_ci(diff)
+                rows.append(
+                    {
+                        "dataset": dataset,
+                        "model": model,
+                        "probability_calibration": calibration,
+                        "baseline": baseline,
+                        "method": method,
+                        "metric": metric,
+                        "n_pairs": int(diff.size),
+                        "baseline_minus_method_mean": mean,
+                        "ci_lo": lo,
+                        "ci_hi": hi,
+                        "sign_test_p": sign_test_p(diff),
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def cross_dataset_tests(method_summary: pd.DataFrame, baseline: str) -> pd.DataFrame:
+    metrics = ["coverage_class_1_mean", "mean_cost_mean", "abstention_rate_mean"]
+    rows = []
+    keys = ["dataset", "model", "probability_calibration"]
+    wide = method_summary.pivot_table(index=keys, columns="method", values=metrics)
+    if baseline not in wide["mean_cost_mean"]:
+        return pd.DataFrame()
+    for method in method_summary["method"].drop_duplicates():
+        if method == baseline:
+            continue
+        for metric in metrics:
+            if method not in wide[metric]:
+                continue
+            diff = (wide[metric][baseline] - wide[metric][method]).dropna().to_numpy()
+            if diff.size == 0:
+                continue
+            mean, lo, hi = mean_ci(diff)
+            rows.append(
+                {
+                    "baseline": baseline,
+                    "method": method,
+                    "metric": metric.removesuffix("_mean"),
+                    "n_dataset_model_pairs": int(diff.size),
+                    "baseline_minus_method_mean": mean,
+                    "ci_lo": lo,
+                    "ci_hi": hi,
+                    "sign_test_p": sign_test_p(diff),
+                    "baseline_mean_rank": mean_rank(method_summary, baseline, metric),
+                    "method_mean_rank": mean_rank(method_summary, method, metric),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def summarize_models(method_summary: pd.DataFrame) -> pd.DataFrame:
+    frame = method_summary.copy()
+    frame["cost_rank"] = frame.groupby(
+        ["dataset", "probability_calibration", "method"]
+    )["mean_cost_mean"].rank(method="average")
+    frame["minority_coverage_rank"] = frame.groupby(
+        ["dataset", "probability_calibration", "method"]
+    )["coverage_class_1_mean"].rank(method="average", ascending=False)
+    cols = [
+        "marginal_coverage_mean",
+        "coverage_class_1_mean",
+        "average_set_size_mean",
+        "abstention_rate_mean",
+        "mean_cost_mean",
+        "cost_rank",
+        "minority_coverage_rank",
+    ]
+    return frame.groupby(["model", "probability_calibration", "method"])[cols].mean().reset_index()
+
+
+def mean_rank(method_summary: pd.DataFrame, method: str, metric: str) -> float:
+    ascending = metric != "coverage_class_1_mean"
+    frame = method_summary.copy()
+    frame["rank"] = frame.groupby(["dataset", "model", "probability_calibration"])[metric].rank(
+        method="average",
+        ascending=ascending,
+    )
+    values = frame.loc[frame["method"] == method, "rank"].to_numpy(dtype=float)
+    return float(np.nanmean(values)) if values.size else float("nan")
+
+
+def credit_default_case(
+    method_summary: pd.DataFrame,
+    deferral_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    frame = method_summary[method_summary["dataset"].isin(["uci_default", "credit_g"])].copy()
+    if frame.empty:
+        return frame
+    defer = deferral_summary[deferral_summary["dataset"].isin(["uci_default", "credit_g"])]
+    break_even = defer.groupby(
+        ["dataset", "model", "probability_calibration"]
+    ).apply(estimate_break_even).rename("break_even_defer_cost")
+    frame = frame.merge(
+        break_even.reset_index(),
+        on=["dataset", "model", "probability_calibration"],
+        how="left",
+    )
+    frame["case_note"] = np.where(
+        frame["dataset"].eq("uci_default"),
+        "UCI credit default; class 1 = default; false negative is missed default.",
+        "German credit; class 1 follows configured positive mapping.",
+    )
+    return frame
+
+
+def summarize_ablations(frontier: pd.DataFrame, deferral_summary: pd.DataFrame) -> pd.DataFrame:
+    alpha_rows = (
+        frontier.groupby(
+            ["dataset", "model", "probability_calibration", "method", "alpha"],
+            dropna=False,
+        )
+        [["coverage_class_1", "abstention_rate", "mean_cost"]]
+        .mean()
+        .reset_index()
+    )
+    alpha_rows["ablation"] = "alpha_frontier"
+    alpha_rows = alpha_rows.rename(columns={"alpha": "setting"})
+    defer_rows = deferral_summary[
+        [
+            "dataset",
+            "model",
+            "probability_calibration",
+            "defer_cost",
+            "mondrian_abstain",
+            "cost_diff",
+        ]
+    ].copy()
+    defer_rows["method"] = "mondrian_cp_vs_cost_tuned_threshold"
+    defer_rows["coverage_class_1"] = np.nan
+    defer_rows = defer_rows.rename(
+        columns={
+            "defer_cost": "setting",
+            "mondrian_abstain": "abstention_rate",
+            "cost_diff": "mean_cost",
+        }
+    )
+    defer_rows["ablation"] = "defer_cost"
+    return pd.concat(
+        [alpha_rows, defer_rows[alpha_rows.columns]],
+        ignore_index=True,
+        sort=False,
+    )
+
+
+def failure_analysis(method_summary: pd.DataFrame, deferral_summary: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for (dataset, model, calibration), group in method_summary.groupby(
+        ["dataset", "model", "probability_calibration"]
+    ):
+        marginal = one_row(group, "marginal_cp")
+        mondrian = one_row(group, "mondrian_cp")
+        if marginal is None or mondrian is None:
+            continue
+        defer = deferral_summary[
+            (deferral_summary["dataset"] == dataset)
+            & (deferral_summary["model"] == model)
+            & (deferral_summary["probability_calibration"] == calibration)
+        ]
+        rows.append(
+            {
+                "dataset": dataset,
+                "model": model,
+                "probability_calibration": calibration,
+                "marginal_minority_coverage": marginal["coverage_class_1_mean"],
+                "mondrian_minority_coverage": mondrian["coverage_class_1_mean"],
+                "coverage_gain": mondrian["coverage_class_1_mean"] - marginal["coverage_class_1_mean"],
+                "mondrian_abstention": mondrian["abstention_rate_mean"],
+                "mondrian_cost": mondrian["mean_cost_mean"],
+                "break_even_defer_cost": estimate_break_even(defer),
+                "failure_mode": classify_failure(marginal, mondrian, defer),
+            }
+        )
+    return pd.DataFrame(rows).sort_values(
+        ["failure_mode", "mondrian_abstention"], ascending=[True, False]
+    )
+
+
+def one_row(group: pd.DataFrame, method: str) -> pd.Series | None:
+    rows = group[group["method"] == method]
+    if rows.empty:
+        return None
+    return rows.iloc[0]
+
+
+def classify_failure(
+    marginal: pd.Series,
+    mondrian: pd.Series,
+    deferral: pd.DataFrame,
+) -> str:
+    if mondrian["abstention_rate_mean"] > 0.75:
+        return "high_abstention"
+    if estimate_break_even(deferral) < 0.25:
+        return "low_review_cost_tolerance"
+    if marginal["coverage_class_1_mean"] < 0.2:
+        return "marginal_undercoverage"
+    return "watch"
+
+
+def estimate_break_even(group: pd.DataFrame) -> float:
+    if group.empty:
+        return float("nan")
+    ordered = group.sort_values("defer_cost")
+    xs = ordered["defer_cost"].to_numpy(dtype=float)
+    ys = ordered["cost_diff"].to_numpy(dtype=float)
+    if ys[0] >= 0.0:
+        return float(xs[0])
+    for idx in range(1, ys.size):
+        if ys[idx] >= 0.0:
+            x0, x1 = xs[idx - 1], xs[idx]
+            y0, y1 = ys[idx - 1], ys[idx]
+            return float(x0 + (0.0 - y0) * (x1 - x0) / (y1 - y0))
+    return float("inf")
+
+
+def sign_test_p(values: np.ndarray) -> float:
+    nonzero = values[values != 0.0]
+    n = nonzero.size
+    if n == 0:
+        return 1.0
+    wins = int(np.sum(nonzero > 0.0))
+    tail = min(wins, n - wins)
+    p = 2.0 * sum(math.comb(n, k) for k in range(tail + 1)) / (2.0**n)
+    return float(min(1.0, p))
 
 
 def mean_ci(values: np.ndarray) -> tuple[float, float, float]:

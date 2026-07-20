@@ -35,7 +35,9 @@ automatically and regenerates the tables and figures.
 ```bash
 pip install -e .
 python scripts/run_benchmark.py \
-  --model hgb --output-dir results_large
+  --models hgb logreg rf et gb ada gnb \
+  --probability-calibrations none sigmoid isotonic \
+  --output-dir results_large
 ```
 
 Runs on CPU with 10 seeds by default. Results are saved to the output directory
@@ -67,12 +69,24 @@ The Kaggle 2023 balanced credit-card dataset is intentionally not included.
 
 Main output tables:
 
+- `run_manifest.json`: arguments, package versions, git commit, datasets, seeds
+- `dataset_profile.csv`: sample sizes, feature counts, positive rates, split counts
 - `method_table.csv`: per-dataset, per-seed metrics
 - `method_summary.csv`: per-dataset method means with 95% CIs across seeds
+- `method_stat_tests.csv`: paired seed-level comparisons against Mondrian CP
+- `cross_dataset_stat_tests.csv`: dataset-level paired tests and ranks
+- `model_summary.csv`: model/method/calibration aggregate ranks and metrics
 - `frontier.csv`: cost-vs-abstention frontier points
 - `deferral_table.csv`: per-seed paired-bootstrap cost comparisons
 - `deferral_sensitivity.csv`: Mondrian-vs-threshold cost difference with 95% CI
   and paired-bootstrap probability that Mondrian is cheaper
+- `credit_default_case.csv`: focused credit-default summary for `uci_default`
+  and `credit_g`
+- `credit_default_scenarios.csv`: credit-default cost scenarios over
+  false-negative and review-cost settings
+- `ablation_summary.csv`: alpha-frontier and deferral-cost ablations
+- `failure_analysis.csv`: high-abstention, low-review-tolerance, and
+  undercoverage flags
 
 Compared methods:
 
@@ -80,7 +94,16 @@ Compared methods:
   `cost_controlled_mondrian`
 - Decision baselines: `cost_tuned_threshold`, `class_weighted_threshold`
 - Reject/deferral baselines: `confidence_rejector`,
+  `risk_controlled_rejector`, `class_conditional_rejector`,
   `capacity_limited_mondrian`
+
+Base models:
+
+- `hgb`, `logreg`, `rf`, `et`, `gb`, `ada`, `gnb`
+
+Probability calibration:
+
+- `none`, `sigmoid`, `isotonic`
 
 
 ## Notes for collaborators
