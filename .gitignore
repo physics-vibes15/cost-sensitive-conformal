@@ -9,6 +9,8 @@ dist/
 venv/
 env/
 .ipynb_checkpoints/
+.cache/
+.matplotlib-cache/
 
 # Results / outputs (regenerate with run_all.py)
 conformal_results/

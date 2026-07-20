@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
+import pickle
 import sys
 
 import numpy as np
@@ -18,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".matplotlib-cache"))
 os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / ".cache"))
+os.environ.setdefault("SCIKIT_LEARN_DATA", str(ROOT / ".cache" / "scikit_learn_data"))
 (ROOT / ".matplotlib-cache").mkdir(exist_ok=True)
 (ROOT / ".cache").mkdir(exist_ok=True)
 
@@ -59,7 +63,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--positive-label", default="1", help="Positive label for --csv.")
     parser.add_argument("--dataset-name", help="Name to use for the CSV dataset.")
     parser.add_argument("--alpha", type=float, default=0.10, help="Target error level.")
-    parser.add_argument("--seeds", nargs="+", type=int, default=[7, 19, 31])
+    parser.add_argument(
+        "--seeds",
+        nargs="+",
+        type=int,
+        default=[7, 19, 31, 42, 101, 202, 303, 404, 505, 606],
+    )
     parser.add_argument("--model", choices=["hgb", "logreg"], default="hgb",
                         help="Base classifier: hgb (scales to 100k+ rows) or logreg.")
     parser.add_argument("--fp-cost", type=float, default=1.0)
@@ -74,6 +83,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--frontier-alpha-max", type=float, default=0.45)
     parser.add_argument("--frontier-steps", type=int, default=23)
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
+    parser.add_argument(
+        "--no-resume",
+        action="store_false",
+        dest="resume",
+        help="Ignore existing per-dataset/seed checkpoints.",
+    )
     return parser.parse_args()
 
 
@@ -91,7 +106,14 @@ def main() -> None:
     if not 0.0 <= args.review_capacity <= 1.0:
         raise SystemExit("--review-capacity must be in [0, 1]")
 
+    print(
+        f"Benchmark start: {len(args.datasets) + int(bool(args.csv))} datasets, "
+        f"{len(args.seeds)} seeds, model={args.model}, output={args.output_dir}",
+        flush=True,
+    )
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_dir = args.output_dir / "checkpoints"
+    checkpoint_dir.mkdir(exist_ok=True)
 
     costs = CostMatrix(
         false_positive=args.fp_cost,
@@ -120,36 +142,47 @@ def main() -> None:
 
     for dataset in datasets:
         for seed in args.seeds:
-            result = run_one_dataset(
-                dataset,
-                seed,
-                args.alpha,
-                costs,
-                defer_costs=args.defer_costs,
-                bootstrap_samples=args.bootstrap_samples,
-                bootstrap_seed=args.bootstrap_seed,
-                raps_penalty=args.raps_penalty,
-                review_capacity=args.review_capacity,
-                model_name=args.model,
-                frontier_alpha_min=args.frontier_alpha_min,
-                frontier_alpha_max=args.frontier_alpha_max,
-                frontier_steps=args.frontier_steps,
-            )
+            checkpoint = checkpoint_path(checkpoint_dir, dataset.name, seed, args)
+            if args.resume and checkpoint.exists():
+                print(f"Skipping {dataset.name} seed={seed}; checkpoint exists.", flush=True)
+                result = load_checkpoint(checkpoint)
+            else:
+                print(f"Running {dataset.name} seed={seed}...", flush=True)
+                result = run_one_dataset(
+                    dataset,
+                    seed,
+                    args.alpha,
+                    costs,
+                    defer_costs=args.defer_costs,
+                    bootstrap_samples=args.bootstrap_samples,
+                    bootstrap_seed=args.bootstrap_seed,
+                    raps_penalty=args.raps_penalty,
+                    review_capacity=args.review_capacity,
+                    model_name=args.model,
+                    frontier_alpha_min=args.frontier_alpha_min,
+                    frontier_alpha_max=args.frontier_alpha_max,
+                    frontier_steps=args.frontier_steps,
+                )
+                save_checkpoint(checkpoint, result)
+                print(f"Saved checkpoint: {checkpoint.name}", flush=True)
             method_rows.extend(result["method_rows"])
             frontier_rows.extend(result["frontier_rows"])
             deferral_rows.extend(result["deferral_rows"])
 
+    print("Building summary tables...", flush=True)
     method_table = pd.DataFrame(method_rows)
     frontier = pd.DataFrame(frontier_rows)
     deferral = pd.DataFrame(deferral_rows)
     method_summary = summarize_methods(method_table)
     deferral_summary = summarize_deferral(deferral)
 
+    print("Writing CSV outputs...", flush=True)
     method_table.to_csv(args.output_dir / "method_table.csv", index=False)
     method_summary.to_csv(args.output_dir / "method_summary.csv", index=False)
     frontier.to_csv(args.output_dir / "frontier.csv", index=False)
     deferral.to_csv(args.output_dir / "deferral_table.csv", index=False)
     deferral_summary.to_csv(args.output_dir / "deferral_sensitivity.csv", index=False)
+    print("Rendering plots...", flush=True)
     plot_coverage_bars(
         method_table,
         args.output_dir / "coverage_bars.png",
@@ -179,6 +212,63 @@ def main() -> None:
     print(f"\nWrote outputs to {args.output_dir.resolve()}")
 
 
+def checkpoint_path(
+    checkpoint_dir: Path,
+    dataset_name: str,
+    seed: int,
+    args: argparse.Namespace,
+) -> Path:
+    safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in dataset_name)
+    key = checkpoint_key(dataset_name, seed, args)
+    return checkpoint_dir / f"{safe_name}_seed{seed}_{key}.pkl"
+
+
+def checkpoint_key(dataset_name: str, seed: int, args: argparse.Namespace) -> str:
+    payload = {
+        "dataset": dataset_name,
+        "seed": seed,
+        "csv": str(args.csv) if args.csv else None,
+        "target": args.target,
+        "positive_label": args.positive_label,
+        "dataset_name": args.dataset_name,
+        "alpha": args.alpha,
+        "model": args.model,
+        "fp_cost": args.fp_cost,
+        "fn_cost": args.fn_cost,
+        "defer_cost": args.defer_cost,
+        "defer_costs": args.defer_costs,
+        "bootstrap_samples": args.bootstrap_samples,
+        "bootstrap_seed": args.bootstrap_seed,
+        "raps_penalty": args.raps_penalty,
+        "review_capacity": args.review_capacity,
+        "frontier_alpha_min": args.frontier_alpha_min,
+        "frontier_alpha_max": args.frontier_alpha_max,
+        "frontier_steps": args.frontier_steps,
+    }
+    raw = json.dumps(payload, sort_keys=True).encode()
+    return hashlib.sha1(raw).hexdigest()[:12]
+
+
+def load_checkpoint(path: Path) -> dict[str, list[dict[str, float | str | int | bool]]]:
+    with path.open("rb") as handle:
+        return pickle.load(handle)
+
+
+def save_checkpoint(
+    path: Path,
+    result: dict[str, list[dict[str, float | str | int | bool]]],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_suffix(".tmp")
+    with tmp_path.open("wb") as handle:
+        pickle.dump(result, handle)
+    tmp_path.replace(path)
+
+
+def log_step(dataset_name: str, seed: int, message: str) -> None:
+    print(f"[{dataset_name} seed={seed}] {message}", flush=True)
+
+
 def run_one_dataset(
     dataset: Dataset,
     seed: int,
@@ -194,6 +284,7 @@ def run_one_dataset(
     frontier_alpha_max: float,
     frontier_steps: int,
 ) -> dict[str, list[dict[str, float | str | int | bool]]]:
+    log_step(dataset.name, seed, "Splitting train/calibration/test data")
     X_train, X_tmp, y_train, y_tmp = train_test_split(
         dataset.X,
         dataset.y,
@@ -209,9 +300,11 @@ def run_one_dataset(
         random_state=seed + 1,
     )
 
+    log_step(dataset.name, seed, f"Fitting base {model_name} model")
     model, _ = make_model(model_name, seed)
     model.fit(X_train, y_train)
 
+    log_step(dataset.name, seed, "Predicting calibration/test probabilities")
     cal_proba = model.predict_proba(X_cal)
     test_proba = model.predict_proba(X_test)
 
@@ -221,6 +314,7 @@ def run_one_dataset(
         ("marginal_cp", "marginal"),
         ("mondrian_cp", "mondrian"),
     ]:
+        log_step(dataset.name, seed, f"Evaluating {method_name}")
         cp = ConformalPredictor.fit(cal_proba, y_cal, alpha=alpha, mode=mode)
         prediction_mask = cp.predict_mask(test_proba)
         if mode == "mondrian":
@@ -233,6 +327,7 @@ def run_one_dataset(
         ("aps_cp", 0.0),
         ("raps_cp", raps_penalty),
     ]:
+        log_step(dataset.name, seed, f"Evaluating {method_name}")
         cp = AdaptiveConformalPredictor.fit(
             cal_proba, y_cal, alpha=alpha, penalty=penalty
         )
@@ -240,6 +335,7 @@ def run_one_dataset(
         row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
         method_rows.append(row)
 
+    log_step(dataset.name, seed, "Tuning cost-controlled Mondrian alpha")
     tuned_alpha = tune_cost_controlled_mondrian_alpha(
         cal_proba,
         y_cal,
@@ -262,6 +358,7 @@ def run_one_dataset(
     )
     method_rows.append(tuned_row)
 
+    log_step(dataset.name, seed, "Tuning cost threshold baseline")
     threshold = tune_cost_threshold(y_cal, cal_proba[:, 1], costs)
     threshold_pred = (test_proba[:, 1] >= threshold).astype(int)
     threshold_row = evaluate_hard_predictions(y_test, threshold_pred, costs)
@@ -276,6 +373,7 @@ def run_one_dataset(
     )
     method_rows.append(threshold_row)
 
+    log_step(dataset.name, seed, "Fitting class-weighted baseline")
     weighted_model, weighted_final_step = make_model(model_name, seed)
     sample_weight = balanced_sample_weight(y_train)
     weighted_model.fit(
@@ -299,6 +397,7 @@ def run_one_dataset(
     )
     method_rows.append(weighted_row)
 
+    log_step(dataset.name, seed, "Tuning confidence rejector")
     confidence_tau = tune_confidence_tau(y_cal, cal_proba, costs)
     confidence_mask = confidence_reject_mask(test_proba, confidence_tau)
     confidence_row = evaluate_prediction_mask(y_test, confidence_mask, costs)
@@ -315,6 +414,7 @@ def run_one_dataset(
 
     if mondrian_mask is None:
         raise RuntimeError("Mondrian prediction mask was not computed")
+    log_step(dataset.name, seed, "Applying capacity-limited Mondrian")
     capacity_mask = capacity_limited_mask(
         mondrian_mask,
         test_proba,
@@ -334,6 +434,7 @@ def run_one_dataset(
 
     deferral_rows = []
     for defer_cost in defer_costs:
+        log_step(dataset.name, seed, f"Bootstrapping deferral cost={defer_cost}")
         defer_cost_matrix = CostMatrix(
             false_positive=costs.false_positive,
             false_negative=costs.false_negative,
@@ -370,6 +471,7 @@ def run_one_dataset(
         )
 
     frontier_rows = []
+    log_step(dataset.name, seed, f"Building frontier ({frontier_steps} alpha steps)")
     alpha_grid = np.linspace(frontier_alpha_min, frontier_alpha_max, frontier_steps)
     for frontier_alpha in alpha_grid:
         for method_name, mode in [

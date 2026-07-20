@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from cost_conformal.conformal import AdaptiveConformalPredictor, ConformalPredictor
-from cost_conformal.data import OPENML_DATASETS
+from cost_conformal.data import OPENML_DATASETS, _OPENML_SPECS
 from cost_conformal.evaluation import (
     CostMatrix,
     evaluate_prediction_sets,
@@ -36,6 +36,16 @@ def test_mondrian_prediction_sets_and_metrics() -> None:
 def test_openml_benchmark_registry_has_15_datasets() -> None:
     assert len(OPENML_DATASETS) == 15
     assert "creditcard_2023" not in OPENML_DATASETS
+
+
+def test_sick_numeric_uses_openml_id_with_target() -> None:
+    assert _OPENML_SPECS["sick_numeric"]["kw"] == {"data_id": 41946}
+    assert _OPENML_SPECS["seismic_bumps"]["kw"] == {"data_id": 45562}
+
+
+def test_openml_specs_are_pinned_to_data_ids() -> None:
+    assert all(set(spec["kw"]) == {"data_id"} for spec in _OPENML_SPECS.values())
+    assert all(isinstance(spec["kw"]["data_id"], int) for spec in _OPENML_SPECS.values())
 
 
 def test_prediction_mask_costs_are_per_case() -> None:

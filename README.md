@@ -38,9 +38,11 @@ python scripts/run_benchmark.py \
   --model hgb --output-dir results_large
 ```
 
-Runs on CPU in a few minutes. Results are saved to the output directory as CSV
-tables and PNG figures, including 95% confidence intervals and paired bootstrap
-deferral-cost sensitivity.
+Runs on CPU with 10 seeds by default. Results are saved to the output directory
+as CSV tables and PNG figures, including 95% confidence intervals and paired
+bootstrap deferral-cost sensitivity. Each dataset/seed writes a checkpoint under
+`<output-dir>/checkpoints`, so rerunning the same command resumes completed
+pairs. Use `--no-resume` to ignore checkpoints.
 
 ## Using the package (engineered version)
 
