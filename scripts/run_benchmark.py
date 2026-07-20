@@ -21,7 +21,7 @@ os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / ".cache"))
 (ROOT / ".matplotlib-cache").mkdir(exist_ok=True)
 (ROOT / ".cache").mkdir(exist_ok=True)
 
-from cost_conformal.conformal import ConformalPredictor
+from cost_conformal.conformal import AdaptiveConformalPredictor, ConformalPredictor
 from cost_conformal.data import (
     OPENML_DATASETS,
     Dataset,
@@ -32,6 +32,8 @@ from cost_conformal.evaluation import (
     CostMatrix,
     evaluate_hard_predictions,
     evaluate_prediction_mask,
+    hard_prediction_costs,
+    prediction_mask_costs,
     tune_cost_threshold,
 )
 from cost_conformal.plots import (
@@ -64,6 +66,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fn-cost", type=float, default=10.0)
     parser.add_argument("--defer-cost", type=float, default=0.0)
     parser.add_argument("--defer-costs", nargs="+", type=float, default=[0.0, 0.5, 1.0, 2.0])
+    parser.add_argument("--bootstrap-samples", type=int, default=1000)
+    parser.add_argument("--bootstrap-seed", type=int, default=0)
+    parser.add_argument("--raps-penalty", type=float, default=0.01)
+    parser.add_argument("--review-capacity", type=float, default=0.10)
     parser.add_argument("--frontier-alpha-min", type=float, default=0.01)
     parser.add_argument("--frontier-alpha-max", type=float, default=0.45)
     parser.add_argument("--frontier-steps", type=int, default=23)
@@ -82,6 +88,8 @@ def main() -> None:
         )
     if args.frontier_steps < 2:
         raise SystemExit("--frontier-steps must be at least 2")
+    if not 0.0 <= args.review_capacity <= 1.0:
+        raise SystemExit("--review-capacity must be in [0, 1]")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -118,6 +126,10 @@ def main() -> None:
                 args.alpha,
                 costs,
                 defer_costs=args.defer_costs,
+                bootstrap_samples=args.bootstrap_samples,
+                bootstrap_seed=args.bootstrap_seed,
+                raps_penalty=args.raps_penalty,
+                review_capacity=args.review_capacity,
                 model_name=args.model,
                 frontier_alpha_min=args.frontier_alpha_min,
                 frontier_alpha_max=args.frontier_alpha_max,
@@ -130,15 +142,13 @@ def main() -> None:
     method_table = pd.DataFrame(method_rows)
     frontier = pd.DataFrame(frontier_rows)
     deferral = pd.DataFrame(deferral_rows)
-    deferral_summary = (
-        deferral.groupby(["dataset", "defer_cost"]).mean(numeric_only=True).reset_index()
-    )
-    deferral_summary["mondrian_wins"] = (
-        deferral_summary["mondrian_cost"] < deferral_summary["threshold_cost"]
-    )
+    method_summary = summarize_methods(method_table)
+    deferral_summary = summarize_deferral(deferral)
 
     method_table.to_csv(args.output_dir / "method_table.csv", index=False)
+    method_summary.to_csv(args.output_dir / "method_summary.csv", index=False)
     frontier.to_csv(args.output_dir / "frontier.csv", index=False)
+    deferral.to_csv(args.output_dir / "deferral_table.csv", index=False)
     deferral_summary.to_csv(args.output_dir / "deferral_sensitivity.csv", index=False)
     plot_coverage_bars(
         method_table,
@@ -175,6 +185,10 @@ def run_one_dataset(
     alpha: float,
     costs: CostMatrix,
     defer_costs: list[float],
+    bootstrap_samples: int,
+    bootstrap_seed: int,
+    raps_penalty: float,
+    review_capacity: float,
     model_name: str,
     frontier_alpha_min: float,
     frontier_alpha_max: float,
@@ -195,21 +209,7 @@ def run_one_dataset(
         random_state=seed + 1,
     )
 
-    if model_name == "hgb":
-        model = make_pipeline(
-            StandardScaler(with_mean=False),
-            HistGradientBoostingClassifier(random_state=seed),
-        )
-    else:
-        model = make_pipeline(
-            StandardScaler(),
-            LogisticRegression(
-                max_iter=3000,
-                class_weight="balanced",
-                solver="lbfgs",
-                random_state=seed,
-            ),
-        )
+    model, _ = make_model(model_name, seed)
     model.fit(X_train, y_train)
 
     cal_proba = model.predict_proba(X_cal)
@@ -229,6 +229,39 @@ def run_one_dataset(
         row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
         method_rows.append(row)
 
+    for method_name, penalty in [
+        ("aps_cp", 0.0),
+        ("raps_cp", raps_penalty),
+    ]:
+        cp = AdaptiveConformalPredictor.fit(
+            cal_proba, y_cal, alpha=alpha, penalty=penalty
+        )
+        row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
+        row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
+        method_rows.append(row)
+
+    tuned_alpha = tune_cost_controlled_mondrian_alpha(
+        cal_proba,
+        y_cal,
+        costs,
+        target_coverage=1.0 - alpha,
+        alpha_grid=np.linspace(frontier_alpha_min, frontier_alpha_max, frontier_steps),
+        seed=seed,
+    )
+    tuned_cp = ConformalPredictor.fit(
+        cal_proba, y_cal, alpha=tuned_alpha, mode="mondrian"
+    )
+    tuned_row = evaluate_prediction_mask(y_test, tuned_cp.predict_mask(test_proba), costs)
+    tuned_row.update(
+        {
+            "dataset": dataset.name,
+            "seed": seed,
+            "method": "cost_controlled_mondrian",
+            "alpha": tuned_alpha,
+        }
+    )
+    method_rows.append(tuned_row)
+
     threshold = tune_cost_threshold(y_cal, cal_proba[:, 1], costs)
     threshold_pred = (test_proba[:, 1] >= threshold).astype(int)
     threshold_row = evaluate_hard_predictions(y_test, threshold_pred, costs)
@@ -243,9 +276,63 @@ def run_one_dataset(
     )
     method_rows.append(threshold_row)
 
-    deferral_rows = []
+    weighted_model, weighted_final_step = make_model(model_name, seed)
+    sample_weight = balanced_sample_weight(y_train)
+    weighted_model.fit(
+        X_train,
+        y_train,
+        **{f"{weighted_final_step}__sample_weight": sample_weight},
+    )
+    weighted_cal_proba = weighted_model.predict_proba(X_cal)
+    weighted_test_proba = weighted_model.predict_proba(X_test)
+    weighted_threshold = tune_cost_threshold(y_cal, weighted_cal_proba[:, 1], costs)
+    weighted_pred = (weighted_test_proba[:, 1] >= weighted_threshold).astype(int)
+    weighted_row = evaluate_hard_predictions(y_test, weighted_pred, costs)
+    weighted_row.update(
+        {
+            "dataset": dataset.name,
+            "seed": seed,
+            "method": "class_weighted_threshold",
+            "alpha": np.nan,
+            "threshold": weighted_threshold,
+        }
+    )
+    method_rows.append(weighted_row)
+
+    confidence_tau = tune_confidence_tau(y_cal, cal_proba, costs)
+    confidence_mask = confidence_reject_mask(test_proba, confidence_tau)
+    confidence_row = evaluate_prediction_mask(y_test, confidence_mask, costs)
+    confidence_row.update(
+        {
+            "dataset": dataset.name,
+            "seed": seed,
+            "method": "confidence_rejector",
+            "alpha": np.nan,
+            "threshold": confidence_tau,
+        }
+    )
+    method_rows.append(confidence_row)
+
     if mondrian_mask is None:
         raise RuntimeError("Mondrian prediction mask was not computed")
+    capacity_mask = capacity_limited_mask(
+        mondrian_mask,
+        test_proba,
+        max_defer_rate=review_capacity,
+    )
+    capacity_row = evaluate_prediction_mask(y_test, capacity_mask, costs)
+    capacity_row.update(
+        {
+            "dataset": dataset.name,
+            "seed": seed,
+            "method": "capacity_limited_mondrian",
+            "alpha": alpha,
+            "review_capacity": review_capacity,
+        }
+    )
+    method_rows.append(capacity_row)
+
+    deferral_rows = []
     for defer_cost in defer_costs:
         defer_cost_matrix = CostMatrix(
             false_positive=costs.false_positive,
@@ -258,6 +345,13 @@ def run_one_dataset(
         threshold_metrics = evaluate_hard_predictions(
             y_test, threshold_pred, defer_cost_matrix
         )
+        mondrian_cost = prediction_mask_costs(y_test, mondrian_mask, defer_cost_matrix)
+        threshold_cost = hard_prediction_costs(y_test, threshold_pred, defer_cost_matrix)
+        boot = paired_bootstrap_diff(
+            mondrian_cost - threshold_cost,
+            samples=bootstrap_samples,
+            seed=bootstrap_seed + seed,
+        )
         deferral_rows.append(
             {
                 "dataset": dataset.name,
@@ -266,6 +360,10 @@ def run_one_dataset(
                 "mondrian_cost": mondrian_metrics["mean_cost"],
                 "mondrian_abstain": mondrian_metrics["abstention_rate"],
                 "threshold_cost": threshold_metrics["mean_cost"],
+                "cost_diff": boot["observed"],
+                "cost_diff_ci_lo": boot["ci_lo"],
+                "cost_diff_ci_hi": boot["ci_hi"],
+                "p_mondrian_cheaper": boot["p_less_than_zero"],
                 "mondrian_wins": mondrian_metrics["mean_cost"]
                 < threshold_metrics["mean_cost"],
             }
@@ -300,6 +398,196 @@ def run_one_dataset(
         "method_rows": method_rows,
         "frontier_rows": frontier_rows,
         "deferral_rows": deferral_rows,
+    }
+
+
+def make_model(model_name: str, seed: int):
+    if model_name == "hgb":
+        return (
+            make_pipeline(
+                StandardScaler(with_mean=False),
+                HistGradientBoostingClassifier(random_state=seed),
+            ),
+            "histgradientboostingclassifier",
+        )
+    return (
+        make_pipeline(
+            StandardScaler(),
+            LogisticRegression(
+                max_iter=3000,
+                solver="lbfgs",
+                random_state=seed,
+            ),
+        ),
+        "logisticregression",
+    )
+
+
+def balanced_sample_weight(y: np.ndarray) -> np.ndarray:
+    y = np.asarray(y, dtype=int)
+    counts = np.bincount(y, minlength=2)
+    weights = np.zeros(2, dtype=float)
+    present = counts > 0
+    weights[present] = y.size / (present.sum() * counts[present])
+    return weights[y]
+
+
+def tune_confidence_tau(
+    cal_y: np.ndarray,
+    cal_proba: np.ndarray,
+    costs: CostMatrix,
+    grid_size: int = 101,
+) -> float:
+    thresholds = np.linspace(0.5, 1.0, grid_size)
+    losses = []
+    for tau in thresholds:
+        losses.append(
+            evaluate_prediction_mask(
+                cal_y, confidence_reject_mask(cal_proba, tau), costs
+            )["mean_cost"]
+        )
+    return float(thresholds[int(np.argmin(losses))])
+
+
+def tune_cost_controlled_mondrian_alpha(
+    cal_proba: np.ndarray,
+    cal_y: np.ndarray,
+    costs: CostMatrix,
+    target_coverage: float,
+    alpha_grid: np.ndarray,
+    seed: int,
+) -> float:
+    idx = np.arange(cal_y.size)
+    if np.min(np.bincount(cal_y, minlength=2)) < 2:
+        return float(alpha_grid[0])
+    fit_idx, tune_idx = train_test_split(
+        idx,
+        test_size=0.5,
+        stratify=cal_y,
+        random_state=seed + 17,
+    )
+    candidates = []
+    for alpha in alpha_grid:
+        cp = ConformalPredictor.fit(
+            cal_proba[fit_idx], cal_y[fit_idx], alpha=float(alpha), mode="mondrian"
+        )
+        metrics = evaluate_prediction_mask(
+            cal_y[tune_idx], cp.predict_mask(cal_proba[tune_idx]), costs
+        )
+        if metrics["coverage_class_1"] >= target_coverage:
+            candidates.append((metrics["mean_cost"], float(alpha)))
+    if candidates:
+        return min(candidates)[1]
+    return float(alpha_grid[0])
+
+
+def confidence_reject_mask(proba: np.ndarray, tau: float) -> np.ndarray:
+    pred = np.argmax(proba, axis=1)
+    confident = np.max(proba, axis=1) >= tau
+    mask = np.ones_like(proba, dtype=bool)
+    mask[confident] = False
+    mask[np.flatnonzero(confident), pred[confident]] = True
+    return mask
+
+
+def capacity_limited_mask(
+    prediction_mask: np.ndarray,
+    proba: np.ndarray,
+    max_defer_rate: float,
+) -> np.ndarray:
+    mask = np.asarray(prediction_mask, dtype=bool).copy()
+    deferred = np.flatnonzero(mask.sum(axis=1) != 1)
+    max_deferred = int(np.floor(max_defer_rate * mask.shape[0]))
+    overflow = deferred.size - max_deferred
+    if overflow <= 0:
+        return mask
+
+    confidence = np.max(proba[deferred], axis=1)
+    automate = deferred[np.argsort(-confidence)[:overflow]]
+    pred = np.argmax(proba[automate], axis=1)
+    mask[automate] = False
+    mask[automate, pred] = True
+    return mask
+
+
+def summarize_methods(method_table: pd.DataFrame) -> pd.DataFrame:
+    metric_cols = [
+        "marginal_coverage",
+        "coverage_class_0",
+        "coverage_class_1",
+        "average_set_size",
+        "abstention_rate",
+        "mean_cost",
+    ]
+    rows = []
+    for (dataset, method), group in method_table.groupby(["dataset", "method"]):
+        row = {"dataset": dataset, "method": method, "n_seeds": int(group["seed"].nunique())}
+        for metric in metric_cols:
+            mean, lo, hi = mean_ci(group[metric].to_numpy(dtype=float))
+            row[f"{metric}_mean"] = mean
+            row[f"{metric}_ci_lo"] = lo
+            row[f"{metric}_ci_hi"] = hi
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def summarize_deferral(deferral: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for (dataset, defer_cost), group in deferral.groupby(["dataset", "defer_cost"]):
+        diff_mean, diff_lo, diff_hi = mean_ci(group["cost_diff"].to_numpy(dtype=float))
+        rows.append(
+            {
+                "dataset": dataset,
+                "defer_cost": defer_cost,
+                "n_seeds": int(group["seed"].nunique()),
+                "mondrian_cost": float(group["mondrian_cost"].mean()),
+                "mondrian_abstain": float(group["mondrian_abstain"].mean()),
+                "threshold_cost": float(group["threshold_cost"].mean()),
+                "cost_diff": diff_mean,
+                "cost_diff_ci_lo": diff_lo,
+                "cost_diff_ci_hi": diff_hi,
+                "p_mondrian_cheaper": float(group["p_mondrian_cheaper"].mean()),
+                "mondrian_wins": bool(diff_mean < 0.0),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def mean_ci(values: np.ndarray) -> tuple[float, float, float]:
+    values = values[np.isfinite(values)]
+    mean = float(np.mean(values))
+    if values.size < 2:
+        return mean, float("nan"), float("nan")
+    half_width = 1.96 * float(np.std(values, ddof=1)) / np.sqrt(values.size)
+    return mean, mean - half_width, mean + half_width
+
+
+def paired_bootstrap_diff(
+    paired_diffs: np.ndarray,
+    samples: int,
+    seed: int,
+) -> dict[str, float]:
+    paired_diffs = np.asarray(paired_diffs, dtype=float)
+    observed = float(np.mean(paired_diffs))
+    if samples <= 0 or paired_diffs.size == 0:
+        return {
+            "observed": observed,
+            "ci_lo": float("nan"),
+            "ci_hi": float("nan"),
+            "p_less_than_zero": float("nan"),
+        }
+    rng = np.random.default_rng(seed)
+    boot_means = np.empty(samples, dtype=float)
+    for idx in range(samples):
+        boot_means[idx] = np.mean(
+            paired_diffs[rng.integers(0, paired_diffs.size, size=paired_diffs.size)]
+        )
+    lo, hi = np.quantile(boot_means, [0.025, 0.975])
+    return {
+        "observed": observed,
+        "ci_lo": float(lo),
+        "ci_hi": float(hi),
+        "p_less_than_zero": float(np.mean(boot_means < 0.0)),
     }
 
 

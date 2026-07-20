@@ -39,7 +39,8 @@ python scripts/run_benchmark.py \
 ```
 
 Runs on CPU in a few minutes. Results are saved to the output directory as CSV
-tables and PNG figures, including deferral-cost sensitivity.
+tables and PNG figures, including 95% confidence intervals and paired bootstrap
+deferral-cost sensitivity.
 
 ## Using the package (engineered version)
 
@@ -61,6 +62,23 @@ Fifteen imbalanced datasets, auto-loaded from OpenML:
 - General imbalanced tabular benchmarks: `wilt`, `pc1`, `oil_spill`
 
 The Kaggle 2023 balanced credit-card dataset is intentionally not included.
+
+Main output tables:
+
+- `method_table.csv`: per-dataset, per-seed metrics
+- `method_summary.csv`: per-dataset method means with 95% CIs across seeds
+- `frontier.csv`: cost-vs-abstention frontier points
+- `deferral_table.csv`: per-seed paired-bootstrap cost comparisons
+- `deferral_sensitivity.csv`: Mondrian-vs-threshold cost difference with 95% CI
+  and paired-bootstrap probability that Mondrian is cheaper
+
+Compared methods:
+
+- Conformal: `marginal_cp`, `mondrian_cp`, `aps_cp`, `raps_cp`,
+  `cost_controlled_mondrian`
+- Decision baselines: `cost_tuned_threshold`, `class_weighted_threshold`
+- Reject/deferral baselines: `confidence_rejector`,
+  `capacity_limited_mondrian`
 
 
 ## Notes for collaborators
