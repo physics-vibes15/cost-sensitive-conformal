@@ -22,7 +22,12 @@ os.environ.setdefault("XDG_CACHE_HOME", str(ROOT / ".cache"))
 (ROOT / ".cache").mkdir(exist_ok=True)
 
 from cost_conformal.conformal import ConformalPredictor
-from cost_conformal.data import Dataset, load_builtin_dataset, load_csv_dataset
+from cost_conformal.data import (
+    OPENML_DATASETS,
+    Dataset,
+    load_builtin_dataset,
+    load_csv_dataset,
+)
 from cost_conformal.evaluation import (
     CostMatrix,
     evaluate_hard_predictions,
@@ -32,6 +37,7 @@ from cost_conformal.evaluation import (
 from cost_conformal.plots import (
     plot_cost_abstention_frontier,
     plot_coverage_bars,
+    plot_deferral_sensitivity,
     plot_minority_coverage_by_dataset,
 )
 
@@ -43,8 +49,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--datasets",
         nargs="+",
-        default=["synthetic", "breast_cancer", "digits_9_vs_rest"],
-        help="Built-in datasets to run.",
+        default=list(OPENML_DATASETS),
+        help="Datasets to run. Default: all 15 OpenML benchmarks.",
     )
     parser.add_argument("--csv", type=Path, help="Optional CSV dataset path.")
     parser.add_argument("--target", help="Target column for --csv.")
@@ -57,6 +63,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--fp-cost", type=float, default=1.0)
     parser.add_argument("--fn-cost", type=float, default=10.0)
     parser.add_argument("--defer-cost", type=float, default=0.0)
+    parser.add_argument("--defer-costs", nargs="+", type=float, default=[0.0, 0.5, 1.0, 2.0])
     parser.add_argument("--frontier-alpha-min", type=float, default=0.01)
     parser.add_argument("--frontier-alpha-max", type=float, default=0.45)
     parser.add_argument("--frontier-steps", type=int, default=23)
@@ -101,6 +108,7 @@ def main() -> None:
 
     method_rows: list[dict[str, float | str | int]] = []
     frontier_rows: list[dict[str, float | str | int]] = []
+    deferral_rows: list[dict[str, float | str | int | bool]] = []
 
     for dataset in datasets:
         for seed in args.seeds:
@@ -109,6 +117,7 @@ def main() -> None:
                 seed,
                 args.alpha,
                 costs,
+                defer_costs=args.defer_costs,
                 model_name=args.model,
                 frontier_alpha_min=args.frontier_alpha_min,
                 frontier_alpha_max=args.frontier_alpha_max,
@@ -116,12 +125,21 @@ def main() -> None:
             )
             method_rows.extend(result["method_rows"])
             frontier_rows.extend(result["frontier_rows"])
+            deferral_rows.extend(result["deferral_rows"])
 
     method_table = pd.DataFrame(method_rows)
     frontier = pd.DataFrame(frontier_rows)
+    deferral = pd.DataFrame(deferral_rows)
+    deferral_summary = (
+        deferral.groupby(["dataset", "defer_cost"]).mean(numeric_only=True).reset_index()
+    )
+    deferral_summary["mondrian_wins"] = (
+        deferral_summary["mondrian_cost"] < deferral_summary["threshold_cost"]
+    )
 
     method_table.to_csv(args.output_dir / "method_table.csv", index=False)
     frontier.to_csv(args.output_dir / "frontier.csv", index=False)
+    deferral_summary.to_csv(args.output_dir / "deferral_sensitivity.csv", index=False)
     plot_coverage_bars(
         method_table,
         args.output_dir / "coverage_bars.png",
@@ -132,6 +150,9 @@ def main() -> None:
         method_table,
         args.output_dir / "minority_coverage_by_dataset.png",
         target_coverage=1.0 - args.alpha,
+    )
+    plot_deferral_sensitivity(
+        deferral_summary, args.output_dir / "deferral_sensitivity.png"
     )
 
     summary_cols = [
@@ -153,11 +174,12 @@ def run_one_dataset(
     seed: int,
     alpha: float,
     costs: CostMatrix,
+    defer_costs: list[float],
     model_name: str,
     frontier_alpha_min: float,
     frontier_alpha_max: float,
     frontier_steps: int,
-) -> dict[str, list[dict[str, float | str | int]]]:
+) -> dict[str, list[dict[str, float | str | int | bool]]]:
     X_train, X_tmp, y_train, y_tmp = train_test_split(
         dataset.X,
         dataset.y,
@@ -194,12 +216,16 @@ def run_one_dataset(
     test_proba = model.predict_proba(X_test)
 
     method_rows = []
+    mondrian_mask = None
     for method_name, mode in [
         ("marginal_cp", "marginal"),
         ("mondrian_cp", "mondrian"),
     ]:
         cp = ConformalPredictor.fit(cal_proba, y_cal, alpha=alpha, mode=mode)
-        row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
+        prediction_mask = cp.predict_mask(test_proba)
+        if mode == "mondrian":
+            mondrian_mask = prediction_mask
+        row = evaluate_prediction_mask(y_test, prediction_mask, costs)
         row.update({"dataset": dataset.name, "seed": seed, "method": method_name, "alpha": alpha})
         method_rows.append(row)
 
@@ -216,6 +242,34 @@ def run_one_dataset(
         }
     )
     method_rows.append(threshold_row)
+
+    deferral_rows = []
+    if mondrian_mask is None:
+        raise RuntimeError("Mondrian prediction mask was not computed")
+    for defer_cost in defer_costs:
+        defer_cost_matrix = CostMatrix(
+            false_positive=costs.false_positive,
+            false_negative=costs.false_negative,
+            defer=defer_cost,
+        )
+        mondrian_metrics = evaluate_prediction_mask(
+            y_test, mondrian_mask, defer_cost_matrix
+        )
+        threshold_metrics = evaluate_hard_predictions(
+            y_test, threshold_pred, defer_cost_matrix
+        )
+        deferral_rows.append(
+            {
+                "dataset": dataset.name,
+                "seed": seed,
+                "defer_cost": defer_cost,
+                "mondrian_cost": mondrian_metrics["mean_cost"],
+                "mondrian_abstain": mondrian_metrics["abstention_rate"],
+                "threshold_cost": threshold_metrics["mean_cost"],
+                "mondrian_wins": mondrian_metrics["mean_cost"]
+                < threshold_metrics["mean_cost"],
+            }
+        )
 
     frontier_rows = []
     alpha_grid = np.linspace(frontier_alpha_min, frontier_alpha_max, frontier_steps)
@@ -242,7 +296,11 @@ def run_one_dataset(
     threshold_frontier.update({"method": "cost_tuned_threshold", "alpha": np.nan})
     frontier_rows.append(threshold_frontier)
 
-    return {"method_rows": method_rows, "frontier_rows": frontier_rows}
+    return {
+        "method_rows": method_rows,
+        "frontier_rows": frontier_rows,
+        "deferral_rows": deferral_rows,
+    }
 
 
 if __name__ == "__main__":

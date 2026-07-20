@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 
 from cost_conformal.conformal import ConformalPredictor
+from cost_conformal.data import OPENML_DATASETS
 from cost_conformal.evaluation import CostMatrix, evaluate_prediction_sets
 
 
@@ -27,3 +28,7 @@ def test_mondrian_prediction_sets_and_metrics() -> None:
     assert 0.0 <= metrics["marginal_coverage"] <= 1.0
     assert 0.0 <= metrics["abstention_rate"] <= 1.0
 
+
+def test_openml_benchmark_registry_has_15_datasets() -> None:
+    assert len(OPENML_DATASETS) == 15
+    assert "creditcard_2023" not in OPENML_DATASETS
