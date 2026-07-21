@@ -46,6 +46,26 @@ bootstrap deferral-cost sensitivity. Each dataset/seed writes a checkpoint under
 `<output-dir>/checkpoints`, so rerunning the same command resumes completed
 pairs. Use `--no-resume` to ignore checkpoints.
 
+## Full ESWA experiment
+
+The expanded ESWA grid runs:
+
+```text
+15 datasets * 7 models * 3 probability calibrations * 10 seeds = 3150 runs
+```
+
+Start or resume the full grid:
+
+```bash
+python scripts/run_benchmark.py \
+  --models hgb logreg rf et gb ada gnb \
+  --probability-calibrations none sigmoid isotonic \
+  --output-dir results_eswa
+```
+
+Resume works automatically from `results_eswa/checkpoints`. Do not pass
+`--no-resume` unless you want to recompute the grid.
+
 ## Using the package (engineered version)
 
 ```bash
