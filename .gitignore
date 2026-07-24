@@ -9,12 +9,11 @@ dist/
 venv/
 env/
 .ipynb_checkpoints/
+.cache/
+.matplotlib-cache/
 
 # Results / outputs (regenerate with run_all.py)
-conformal_results/
-results_*/
-*.csv
-!paper/results_table.csv
+*.pkl
 
 # Large / licensed data (download via loaders instead)
 creditcard_2023.csv

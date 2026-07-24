@@ -30,34 +30,12 @@ def evaluate_prediction_sets(
     if len(prediction_sets) != y_true.size:
         raise ValueError("prediction_sets and y_true must have the same length")
 
-    contains_truth = np.array([int(y in s) for y, s in zip(y_true, prediction_sets)])
-    set_sizes = np.array([len(s) for s in prediction_sets], dtype=float)
-    automated = np.array([len(s) == 1 for s in prediction_sets], dtype=bool)
-    deferred = ~automated
-
-    y_pred = np.full(y_true.shape[0], -1, dtype=int)
+    prediction_mask = np.zeros((y_true.size, 2), dtype=bool)
     for idx, pred_set in enumerate(prediction_sets):
-        if len(pred_set) == 1:
-            y_pred[idx] = next(iter(pred_set))
-
-    per_case_cost = np.full(y_true.shape[0], costs.defer, dtype=float)
-    if automated.any():
-        per_case_cost[automated] = costs.prediction_cost(
-            y_true[automated], y_pred[automated]
-        )
-
-    metrics = {
-        "marginal_coverage": float(np.mean(contains_truth)),
-        "coverage_class_0": _safe_mean(contains_truth[y_true == 0]),
-        "coverage_class_1": _safe_mean(contains_truth[y_true == 1]),
-        "average_set_size": float(np.mean(set_sizes)),
-        "abstention_rate": float(np.mean(deferred)),
-        "mean_cost": float(np.mean(per_case_cost)),
-        "mean_cost_automated_only": np.nan,
-    }
-    if automated.any():
-        metrics["mean_cost_automated_only"] = float(np.mean(per_case_cost[automated]))
-    return metrics
+        if not pred_set <= {0, 1}:
+            raise ValueError("prediction sets must contain only binary labels 0/1")
+        prediction_mask[idx, list(pred_set)] = True
+    return evaluate_prediction_mask(y_true, prediction_mask, costs)
 
 
 def evaluate_prediction_mask(
@@ -75,12 +53,7 @@ def evaluate_prediction_mask(
     automated = set_sizes == 1
     deferred = ~automated
 
-    y_pred = np.argmax(prediction_mask, axis=1)
-    per_case_cost = np.full(y_true.shape[0], costs.defer, dtype=float)
-    if automated.any():
-        per_case_cost[automated] = costs.prediction_cost(
-            y_true[automated], y_pred[automated]
-        )
+    per_case_cost = prediction_mask_costs(y_true, prediction_mask, costs)
 
     metrics = {
         "marginal_coverage": float(np.mean(contains_truth)),
@@ -104,15 +77,45 @@ def evaluate_hard_predictions(
     y_true = np.asarray(y_true, dtype=int)
     y_pred = np.asarray(y_pred, dtype=int)
     correct = (y_true == y_pred).astype(int)
+    mean_cost = float(np.mean(hard_prediction_costs(y_true, y_pred, costs)))
     return {
         "marginal_coverage": float(np.mean(correct)),
         "coverage_class_0": _safe_mean(correct[y_true == 0]),
         "coverage_class_1": _safe_mean(correct[y_true == 1]),
         "average_set_size": 1.0,
         "abstention_rate": 0.0,
-        "mean_cost": float(np.mean(costs.prediction_cost(y_true, y_pred))),
-        "mean_cost_automated_only": float(np.mean(costs.prediction_cost(y_true, y_pred))),
+        "mean_cost": mean_cost,
+        "mean_cost_automated_only": mean_cost,
     }
+
+
+def prediction_mask_costs(
+    y_true: np.ndarray,
+    prediction_mask: NDArray[np.bool_],
+    costs: CostMatrix,
+) -> np.ndarray:
+    y_true = np.asarray(y_true, dtype=int)
+    prediction_mask = np.asarray(prediction_mask, dtype=bool)
+    if prediction_mask.shape != (y_true.size, 2):
+        raise ValueError("prediction_mask must have shape (n_samples, 2)")
+
+    set_sizes = prediction_mask.sum(axis=1)
+    automated = set_sizes == 1
+    y_pred = np.argmax(prediction_mask, axis=1)
+    per_case_cost = np.full(y_true.shape[0], costs.defer, dtype=float)
+    if automated.any():
+        per_case_cost[automated] = costs.prediction_cost(
+            y_true[automated], y_pred[automated]
+        )
+    return per_case_cost
+
+
+def hard_prediction_costs(
+    y_true: np.ndarray,
+    y_pred: np.ndarray,
+    costs: CostMatrix,
+) -> np.ndarray:
+    return costs.prediction_cost(y_true, y_pred)
 
 
 def tune_cost_threshold(

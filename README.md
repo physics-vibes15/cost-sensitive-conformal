@@ -15,61 +15,115 @@ dataset-specific break-even that we quantify.
 
 ```
 .
-├── run_all.py                 # one-file reproducible run (all datasets, tables, figures)
 ├── src/cost_conformal/        # the engineered package (importable, tested)
 │   ├── conformal.py           # marginal + Mondrian conformal predictors
 │   ├── data.py                # dataset loaders (OpenML + CSV)
 │   ├── evaluation.py          # cost matrix, coverage/cost metrics
 │   └── plots.py               # figures
 ├── scripts/
-│   ├── run_benchmark.py       # CLI benchmark runner
-│   └── deferral_sensitivity.py# deferral-cost break-even analysis
+│   └── run_benchmark.py       # CLI benchmark runner + deferral-cost analysis
 ├── tests/test_smoke.py        # smoke test
-├── paper/                     # LaTeX paper + figures + results table
 ├── requirements.txt
 └── pyproject.toml
 ```
 
-## Quick start (fastest: one file)
+## Quick start
 
-`run_all.py` is fully self-contained. It downloads the seven imbalanced datasets
-from OpenML automatically and regenerates every table and figure in the paper.
+The benchmark CLI downloads 15 imbalanced datasets from OpenML
+automatically and regenerates the tables and figures.
 
 ```bash
-pip install scikit-learn pandas matplotlib scipy
-python run_all.py
+pip install -e .
+python scripts/run_benchmark.py \
+  --models hgb logreg rf et gb ada gnb \
+  --probability-calibrations none sigmoid isotonic \
+  --output-dir results_large
 ```
 
-Runs on CPU in a few minutes. Results are saved to a timestamped folder
-(`conformal_results/<date_time>/`) on your Desktop/Documents (local) or Google
-Drive (Colab). On Google Colab you can instead paste the whole file into one cell
-and run it.
+Runs on CPU with 10 seeds by default. Results are saved to the output directory
+as CSV tables and PNG figures, including 95% confidence intervals and paired
+bootstrap deferral-cost sensitivity. Each dataset/seed writes a checkpoint under
+`<output-dir>/checkpoints`, so rerunning the same command resumes completed
+pairs. Use `--no-resume` to ignore checkpoints.
 
-### Optional balanced control
+## Full ESWA experiment
 
-`run_all.py` also supports a balanced control dataset (Credit-Card 2023). It is
-**not** included here (Kaggle license + size). To use it, download `creditcard_2023.csv`
-from
-<https://www.kaggle.com/datasets/nelgiriyewithana/credit-card-fraud-detection-dataset-2023>
-and place it next to `run_all.py`; it will be picked up automatically.
+The expanded ESWA grid runs:
+
+```text
+15 datasets * 7 models * 3 probability calibrations * 10 seeds = 3150 runs
+```
+
+Start or resume the full grid:
+
+```bash
+python scripts/run_benchmark.py \
+  --models hgb logreg rf et gb ada gnb \
+  --probability-calibrations none sigmoid isotonic \
+  --output-dir results_eswa
+```
+
+Resume works automatically from `results_eswa/checkpoints`. Do not pass
+`--no-resume` unless you want to recompute the grid.
 
 ## Using the package (engineered version)
 
 ```bash
 pip install -e .
 python scripts/run_benchmark.py \
-  --datasets uci_default bank_marketing adult aps_failure diabetes130us miniboone fraud \
   --model hgb --output-dir results_large
-python scripts/deferral_sensitivity.py
 pytest -q
 ```
 
 ## Datasets
 
-Seven imbalanced datasets, auto-loaded from OpenML: UCI Default (credit), Bank
-Marketing, Adult/Census Income, APS Failure (industrial), Diabetes130US
-(healthcare), MiniBooNE (physics), and the ULB credit-card fraud set. Sizes range
-from 30k to 285k rows; minority prevalence from 0.17% to 28%.
+Fifteen imbalanced datasets, auto-loaded from OpenML:
+
+- Finance/fraud/credit: `uci_default`, `bank_marketing`, `adult`, `fraud`,
+  `credit_g`
+- Healthcare/science/industrial: `aps_failure`, `diabetes130us`, `miniboone`,
+  `mammography`, `sick_numeric`, `ozone_level_8hr`, `seismic_bumps`
+- General imbalanced tabular benchmarks: `wilt`, `pc1`, `oil_spill`
+
+The Kaggle 2023 balanced credit-card dataset is intentionally not included.
+
+Main output tables:
+
+- `run_manifest.json`: arguments, package versions, git commit, datasets, seeds
+- `dataset_profile.csv`: sample sizes, feature counts, positive rates, split counts
+- `method_table.csv`: per-dataset, per-seed metrics
+- `method_summary.csv`: per-dataset method means with 95% CIs across seeds
+- `method_stat_tests.csv`: paired seed-level comparisons against Mondrian CP
+- `cross_dataset_stat_tests.csv`: dataset-level paired tests and ranks
+- `model_summary.csv`: model/method/calibration aggregate ranks and metrics
+- `frontier.csv`: cost-vs-abstention frontier points
+- `deferral_table.csv`: per-seed paired-bootstrap cost comparisons
+- `deferral_sensitivity.csv`: Mondrian-vs-threshold cost difference with 95% CI
+  and paired-bootstrap probability that Mondrian is cheaper
+- `credit_default_case.csv`: focused credit-default summary for `uci_default`
+  and `credit_g`
+- `credit_default_scenarios.csv`: credit-default cost scenarios over
+  false-negative and review-cost settings
+- `ablation_summary.csv`: alpha-frontier and deferral-cost ablations
+- `failure_analysis.csv`: high-abstention, low-review-tolerance, and
+  undercoverage flags
+
+Compared methods:
+
+- Conformal: `marginal_cp`, `mondrian_cp`, `aps_cp`, `raps_cp`,
+  `cost_controlled_mondrian`
+- Decision baselines: `cost_tuned_threshold`, `class_weighted_threshold`
+- Reject/deferral baselines: `confidence_rejector`,
+  `risk_controlled_rejector`, `class_conditional_rejector`,
+  `capacity_limited_mondrian`
+
+Base models:
+
+- `hgb`, `logreg`, `rf`, `et`, `gb`, `ada`, `gnb`
+
+Probability calibration:
+
+- `none`, `sigmoid`, `isotonic`
 
 
 ## Notes for collaborators

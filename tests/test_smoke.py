@@ -2,8 +2,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from cost_conformal.conformal import ConformalPredictor
-from cost_conformal.evaluation import CostMatrix, evaluate_prediction_sets
+from cost_conformal.conformal import AdaptiveConformalPredictor, ConformalPredictor
+from cost_conformal.data import OPENML_DATASETS, _OPENML_SPECS
+from cost_conformal.evaluation import (
+    CostMatrix,
+    evaluate_prediction_sets,
+    prediction_mask_costs,
+)
 
 
 def test_mondrian_prediction_sets_and_metrics() -> None:
@@ -27,3 +32,37 @@ def test_mondrian_prediction_sets_and_metrics() -> None:
     assert 0.0 <= metrics["marginal_coverage"] <= 1.0
     assert 0.0 <= metrics["abstention_rate"] <= 1.0
 
+
+def test_openml_benchmark_registry_has_15_datasets() -> None:
+    assert len(OPENML_DATASETS) == 15
+    assert "creditcard_2023" not in OPENML_DATASETS
+
+
+def test_sick_numeric_uses_openml_id_with_target() -> None:
+    assert _OPENML_SPECS["sick_numeric"]["kw"] == {"data_id": 41946}
+    assert _OPENML_SPECS["seismic_bumps"]["kw"] == {"data_id": 45562}
+
+
+def test_openml_specs_are_pinned_to_data_ids() -> None:
+    assert all(set(spec["kw"]) == {"data_id"} for spec in _OPENML_SPECS.values())
+    assert all(isinstance(spec["kw"]["data_id"], int) for spec in _OPENML_SPECS.values())
+
+
+def test_prediction_mask_costs_are_per_case() -> None:
+    y = np.array([0, 1, 1])
+    mask = np.array([[True, False], [True, False], [True, True]])
+    costs = prediction_mask_costs(y, mask, CostMatrix(false_negative=10.0, defer=2.0))
+
+    assert costs.tolist() == [0.0, 10.0, 2.0]
+
+
+def test_adaptive_conformal_predictor_returns_binary_mask() -> None:
+    cal_proba = np.array([[0.9, 0.1], [0.3, 0.7], [0.8, 0.2], [0.2, 0.8]])
+    cal_y = np.array([0, 1, 0, 1])
+    predictor = AdaptiveConformalPredictor.fit(
+        cal_proba, cal_y, alpha=0.1, penalty=0.01
+    )
+    mask = predictor.predict_mask(np.array([[0.6, 0.4]]))
+
+    assert mask.shape == (1, 2)
+    assert mask.dtype == bool
