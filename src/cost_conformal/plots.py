@@ -62,36 +62,6 @@ def plot_cost_abstention_frontier(frontier: pd.DataFrame, output_path: str | Pat
     fig.savefig(output_path, dpi=200)
     plt.close(fig)
 
-
-def plot_deferral_sensitivity(sensitivity: pd.DataFrame, output_path: str | Path) -> None:
-    fig, ax = plt.subplots(figsize=(10, 5.5))
-    cmap = plt.get_cmap("tab20")
-    for idx, dataset in enumerate(sensitivity["dataset"].drop_duplicates()):
-        group = sensitivity[sensitivity["dataset"] == dataset].sort_values("defer_cost")
-        ax.plot(
-            group["defer_cost"],
-            group["mondrian_cost"],
-            "-o",
-            color=cmap(idx),
-            label=dataset,
-        )
-        ax.plot(
-            group["defer_cost"],
-            group["threshold_cost"],
-            "--",
-            color=cmap(idx),
-            alpha=0.6,
-        )
-    ax.set_xlabel("Deferral (human-review) cost")
-    ax.set_ylabel("Mean cost")
-    ax.set_title("Deferral-cost sensitivity: Mondrian+abstain vs cost-threshold")
-    ax.grid(True, alpha=0.25)
-    ax.legend(frameon=False, fontsize=8, ncol=2)
-    fig.tight_layout()
-    fig.savefig(output_path, dpi=200)
-    plt.close(fig)
-
-
 def plot_minority_coverage_by_dataset(
     method_table: pd.DataFrame,
     output_path: str | Path,
@@ -105,7 +75,7 @@ def plot_minority_coverage_by_dataset(
     order = pivot.min(axis=1).sort_values().index  # most-failing datasets first
     pivot = pivot.loc[order]
 
-    fig, ax = plt.subplots(figsize=(13, 4.8))
+    fig, ax = plt.subplots(figsize=(11, 4.8))
     pivot[["marginal_cp", "mondrian_cp"]].plot(
         kind="bar", ax=ax, color=["#8899AA", "#C0392B"], rot=30, width=0.8
     )

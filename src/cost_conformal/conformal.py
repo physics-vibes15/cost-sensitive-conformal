@@ -84,48 +84,6 @@ class ConformalPredictor:
         return [frozenset(np.flatnonzero(row).astype(int).tolist()) for row in mask]
 
 
-@dataclass(frozen=True)
-class AdaptiveConformalPredictor:
-    """Binary APS/RAPS split conformal predictor."""
-
-    alpha: float
-    threshold: float
-    penalty: float = 0.0
-
-    @classmethod
-    def fit(
-        cls,
-        cal_proba: np.ndarray,
-        cal_y: np.ndarray,
-        alpha: float,
-        penalty: float = 0.0,
-    ) -> "AdaptiveConformalPredictor":
-        cal_proba = _validate_proba(cal_proba)
-        cal_y = np.asarray(cal_y, dtype=int)
-        scores = _adaptive_scores(cal_proba, penalty)
-        true_scores = scores[np.arange(cal_y.size), cal_y]
-        return cls(
-            alpha=alpha,
-            threshold=conformal_quantile(true_scores, alpha),
-            penalty=penalty,
-        )
-
-    def predict_mask(self, proba: np.ndarray) -> NDArray[np.bool_]:
-        return _adaptive_scores(proba, self.penalty) <= self.threshold
-
-
-def _adaptive_scores(proba: np.ndarray, penalty: float) -> np.ndarray:
-    proba = _validate_proba(proba)
-    order = np.argsort(-proba, axis=1)
-    sorted_proba = np.take_along_axis(proba, order, axis=1)
-    sorted_scores = np.cumsum(sorted_proba, axis=1)
-    if penalty:
-        sorted_scores += penalty * np.array([0.0, 1.0])
-    scores = np.empty_like(sorted_scores)
-    np.put_along_axis(scores, order, sorted_scores, axis=1)
-    return scores
-
-
 def _validate_proba(proba: np.ndarray) -> np.ndarray:
     proba = np.asarray(proba, dtype=float)
     if proba.ndim != 2 or proba.shape[1] != 2:
