@@ -91,6 +91,7 @@ class AdaptiveConformalPredictor:
     alpha: float
     threshold: float
     penalty: float = 0.0
+    seed: int = 0
 
     @classmethod
     def fit(
@@ -99,28 +100,42 @@ class AdaptiveConformalPredictor:
         cal_y: np.ndarray,
         alpha: float,
         penalty: float = 0.0,
+        seed: int = 0,
     ) -> "AdaptiveConformalPredictor":
         cal_proba = _validate_proba(cal_proba)
         cal_y = np.asarray(cal_y, dtype=int)
-        scores = _adaptive_scores(cal_proba, penalty)
+        u = np.random.default_rng(seed).uniform(size=(cal_proba.shape[0], 1))
+        scores = _adaptive_scores(cal_proba, penalty, u)
         true_scores = scores[np.arange(cal_y.size), cal_y]
         return cls(
             alpha=alpha,
             threshold=conformal_quantile(true_scores, alpha),
             penalty=penalty,
+            seed=seed,
         )
 
     def predict_mask(self, proba: np.ndarray) -> NDArray[np.bool_]:
-        return _adaptive_scores(proba, self.penalty) <= self.threshold
+        proba = _validate_proba(proba)
+        u = np.random.default_rng(self.seed + 1).uniform(size=(proba.shape[0], 1))
+        return _adaptive_scores(proba, self.penalty, u) <= self.threshold
 
 
-def _adaptive_scores(proba: np.ndarray, penalty: float) -> np.ndarray:
+def _adaptive_scores(proba: np.ndarray, penalty: float, u: np.ndarray) -> np.ndarray:
+    """Randomized APS/RAPS nonconformity scores (Romano et al., 2020).
+
+    Score for a label = probability mass of all strictly-higher-ranked labels
+    plus a random fraction ``u`` of the label's own mass. The randomization is
+    what prevents the binary threshold from saturating at 1.0 (which previously
+    forced every prediction set to contain both labels). RAPS adds ``penalty``
+    to ranks beyond the first (k_reg = 1)."""
     proba = _validate_proba(proba)
     order = np.argsort(-proba, axis=1)
     sorted_proba = np.take_along_axis(proba, order, axis=1)
-    sorted_scores = np.cumsum(sorted_proba, axis=1)
+    cumulative = np.cumsum(sorted_proba, axis=1)
+    exclusive = cumulative - sorted_proba          # mass strictly above each rank
+    sorted_scores = exclusive + u * sorted_proba    # randomized inclusion of own mass
     if penalty:
-        sorted_scores += penalty * np.array([0.0, 1.0])
+        sorted_scores = sorted_scores + penalty * np.array([0.0, 1.0])
     scores = np.empty_like(sorted_scores)
     np.put_along_axis(scores, order, sorted_scores, axis=1)
     return scores

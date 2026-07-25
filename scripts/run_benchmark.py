@@ -16,6 +16,7 @@ import sys
 import numpy as np
 import pandas as pd
 import sklearn
+from joblib import Parallel, delayed
 from sklearn.ensemble import (
     AdaBoostClassifier,
     ExtraTreesClassifier,
@@ -118,12 +119,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--defer-costs", nargs="+", type=float, default=[0.0, 0.5, 1.0, 2.0])
     parser.add_argument("--bootstrap-samples", type=int, default=1000)
     parser.add_argument("--bootstrap-seed", type=int, default=0)
-    parser.add_argument("--raps-penalty", type=float, default=0.01)
+    parser.add_argument("--raps-penalty", type=float, default=0.1)
     parser.add_argument("--review-capacity", type=float, default=0.10)
     parser.add_argument("--frontier-alpha-min", type=float, default=0.01)
     parser.add_argument("--frontier-alpha-max", type=float, default=0.45)
     parser.add_argument("--frontier-steps", type=int, default=23)
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
+    parser.add_argument(
+        "--jobs", type=int, default=-1,
+        help="Parallel worker processes over (dataset,seed,model,calibration) cells. "
+             "-1 = all cores (default), 1 = serial.",
+    )
     parser.add_argument(
         "--no-resume",
         action="store_false",
@@ -131,6 +137,42 @@ def parse_args() -> argparse.Namespace:
         help="Ignore existing per-dataset/seed checkpoints.",
     )
     return parser.parse_args()
+
+
+def _process_cell(dataset, seed, model_name, calibration_name, args, costs, checkpoint_dir):
+    """Run (or load from checkpoint) a single (dataset, seed, model, calibration) cell.
+    Safe to call from parallel workers: each cell is independent and self-checkpoints."""
+    checkpoint = checkpoint_path(
+        checkpoint_dir, dataset.name, seed, model_name, calibration_name, args
+    )
+    if args.resume and checkpoint.exists():
+        print(
+            f"Skipping {dataset.name} seed={seed} model={model_name} "
+            f"calibration={calibration_name}; checkpoint exists.",
+            flush=True,
+        )
+        return load_checkpoint(checkpoint)
+    print(
+        f"Running {dataset.name} seed={seed} model={model_name} "
+        f"calibration={calibration_name}...",
+        flush=True,
+    )
+    result = run_one_dataset(
+        dataset, seed, args.alpha, costs,
+        defer_costs=args.defer_costs,
+        bootstrap_samples=args.bootstrap_samples,
+        bootstrap_seed=args.bootstrap_seed,
+        raps_penalty=args.raps_penalty,
+        review_capacity=args.review_capacity,
+        model_name=model_name,
+        probability_calibration=calibration_name,
+        frontier_alpha_min=args.frontier_alpha_min,
+        frontier_alpha_max=args.frontier_alpha_max,
+        frontier_steps=args.frontier_steps,
+    )
+    save_checkpoint(checkpoint, result)
+    print(f"Saved checkpoint: {checkpoint.name}", flush=True)
+    return result
 
 
 def main() -> None:
@@ -190,48 +232,31 @@ def main() -> None:
     deferral_rows: list[dict[str, float | str | int | bool]] = []
     credit_scenario_rows: list[dict[str, float | str | int]] = []
 
-    for dataset in datasets:
-        for seed in args.seeds:
-            for model_name in args.models or [args.model]:
-                for calibration_name in args.probability_calibrations or [args.probability_calibration]:
-                    checkpoint = checkpoint_path(
-                        checkpoint_dir, dataset.name, seed, model_name, calibration_name, args
-                    )
-                    if args.resume and checkpoint.exists():
-                        print(
-                            f"Skipping {dataset.name} seed={seed} model={model_name} "
-                            f"calibration={calibration_name}; checkpoint exists.",
-                            flush=True,
-                        )
-                        result = load_checkpoint(checkpoint)
-                    else:
-                        print(
-                            f"Running {dataset.name} seed={seed} model={model_name} "
-                            f"calibration={calibration_name}...",
-                            flush=True,
-                        )
-                        result = run_one_dataset(
-                            dataset,
-                            seed,
-                            args.alpha,
-                            costs,
-                            defer_costs=args.defer_costs,
-                            bootstrap_samples=args.bootstrap_samples,
-                            bootstrap_seed=args.bootstrap_seed,
-                            raps_penalty=args.raps_penalty,
-                            review_capacity=args.review_capacity,
-                            model_name=model_name,
-                            probability_calibration=calibration_name,
-                            frontier_alpha_min=args.frontier_alpha_min,
-                            frontier_alpha_max=args.frontier_alpha_max,
-                            frontier_steps=args.frontier_steps,
-                        )
-                        save_checkpoint(checkpoint, result)
-                        print(f"Saved checkpoint: {checkpoint.name}", flush=True)
-                    method_rows.extend(result["method_rows"])
-                    frontier_rows.extend(result["frontier_rows"])
-                    deferral_rows.extend(result["deferral_rows"])
-                    credit_scenario_rows.extend(result["credit_scenario_rows"])
+    jobs = [
+        (dataset, seed, model_name, calibration_name)
+        for dataset in datasets
+        for seed in args.seeds
+        for model_name in (args.models or [args.model])
+        for calibration_name in (args.probability_calibrations or [args.probability_calibration])
+    ]
+    print(
+        f"Dispatching {len(jobs)} cells over jobs={args.jobs} "
+        f"(-1 = all cores). Each cell self-checkpoints.",
+        flush=True,
+    )
+    # inner_max_num_threads=1 stops the base models (e.g. HGB) from oversubscribing
+    # cores while we parallelize across cells.
+    results = Parallel(n_jobs=args.jobs, inner_max_num_threads=1, verbose=10)(
+        delayed(_process_cell)(
+            dataset, seed, model_name, calibration_name, args, costs, checkpoint_dir
+        )
+        for (dataset, seed, model_name, calibration_name) in jobs
+    )
+    for result in results:
+        method_rows.extend(result["method_rows"])
+        frontier_rows.extend(result["frontier_rows"])
+        deferral_rows.extend(result["deferral_rows"])
+        credit_scenario_rows.extend(result["credit_scenario_rows"])
 
     print("Building summary tables...", flush=True)
     method_table = pd.DataFrame(method_rows)
@@ -553,7 +578,7 @@ def run_one_dataset(
     ]:
         log_step(dataset.name, seed, f"Evaluating {method_name}")
         cp = AdaptiveConformalPredictor.fit(
-            cal_proba, y_cal, alpha=alpha, penalty=penalty
+            cal_proba, y_cal, alpha=alpha, penalty=penalty, seed=seed
         )
         row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
         row.update(common | {"method": method_name, "alpha": alpha})
