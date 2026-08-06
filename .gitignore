@@ -33,3 +33,5 @@ creditcard_2023.csv
 # OS
 .DS_Store
 Thumbs.db
+*.abs
+KBS-CSC/main_v1.abs
