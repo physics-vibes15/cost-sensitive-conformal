@@ -84,7 +84,7 @@
 
 
 \begin{abstract}
-High-stakes decision systems in credit scoring, fraud detection, healthcare, and industrial safety require uncertainty quantification under severe class imbalance and asymmetric error costs. Standard marginal conformal prediction (CP) provides valid overall coverage, but under-covers rare classes (averaging 30.77\% minority-class coverage across 3,150 experimental fits in our multi-domain evaluation). Mondrian CP restores minority validity, achieving 92.12\% mean minority coverage (+61.35 percentage-point gain over marginal CP). We evaluate Mondrian prediction sets combined with cost-sensitive deferral across 15 imbalanced tabular datasets, 7 classifiers, 3 probability calibrators, and 10 random seeds. Under realistic human review costs ($C_{\mathrm{rev}}=0.50$) and human queue capacity constraints ($r_{\max}=10.00\%$), cost-controlled Mondrian deferral achieves a mean decision cost of 0.40 (with an 8.50\% abstention rate), providing reliable uncertainty bounds while controlling human review overhead compared to unconstrained deferral (which abstains on 67.03\% of samples). We quantify operational capacity limits, reviewer error rates ($\epsilon_{\mathrm{hum}}$), and dataset-specific break-even review thresholds ($C_{\mathrm{rev}}^*$), identifying explicit boundary conditions where human deferral is cost-effective.
+High-stakes decision systems in credit scoring, fraud detection, healthcare, and industrial safety require uncertainty quantification under severe class imbalance and asymmetric error costs. Standard marginal conformal prediction (CP) provides valid overall coverage, but under-covers rare classes (averaging 30.77\% minority-class coverage across 3,150 experimental fits in our multi-domain evaluation). Mondrian CP restores minority validity, achieving 92.12\% mean minority coverage (+61.35 percentage-point gain over marginal CP). We evaluate Mondrian prediction sets combined with cost-sensitive deferral across 15 imbalanced tabular datasets, 7 classifiers, 3 probability calibrators, and 10 random seeds. Under realistic human review costs ($C_{\mathrm{rev}}=0.50$) and human queue capacity constraints ($r_{\max}=10.00\%$), cost-controlled Mondrian deferral achieves a mean decision cost of 0.41 (with an 8.50\% abstention rate), balancing uncertainty bounds with human review overhead compared to Bayes point thresholding (0.34 cost) and unconstrained deferral (0.37 cost, 67.03\% abstention). On datasets with extreme class imbalance ($\pi_1 < 0.20\%$) and sparse calibration samples ($n_{1,\mathrm{cal}} \le 24$), sample quantile variance inflates set cardinalities ($r_{\mathrm{abs}} > 71.90\%$), yielding negative break-even review thresholds ($C_{\mathrm{rev}}^* < 0$). We quantify operational capacity limits, reviewer error rates ($\epsilon_{\mathrm{hum}}$), and dataset-specific break-even thresholds ($C_{\mathrm{rev}}^*$), establishing explicit boundary conditions where human deferral is economically viable.
 \end{abstract}
 
 \begin{keywords}
@@ -96,11 +96,11 @@ Conformal prediction \sep Imbalanced classification \sep Cost-sensitive learning
 \end{graphicalabstract}
 
 \begin{highlights}
-  \item Benchmark of conformal prediction on 15 imbalanced high-stakes datasets.
-  \item Marginal conformal prediction averages 30.77\% minority coverage across benchmark configurations.
-  \item Mondrian conformal prediction restores minority class-conditional coverage (+61.35 pp).
-  \item Evaluates cost-controlled deferral under realistic review costs ($C_{\mathrm{rev}}=0.50$) and 10.00\% queue capacity limits (8.50\% abstention, 0.41 mean cost).
-  \item Derives dataset-specific break-even review thresholds ($C_{\mathrm{rev}}^*$) and operational deployment boundaries for human-in-the-loop decision systems.
+  \item Benchmark of conformal prediction across 15 imbalanced high-stakes tabular datasets (3,150 fits).
+  \item Marginal conformal prediction averages 30.77\% minority coverage, while Mondrian CP restores class validity (+61.35 pp gain).
+  \item Evaluates cost-controlled deferral under realistic review costs ($C_{\mathrm{rev}}=0.50$) and 10.00\% queue limits (8.50\% abstention, 0.41 mean cost vs 0.34 point baseline).
+  \item Identifies quantile variance and high abstention under extreme imbalance ($\pi_1 < 0.20\%$, $n_{1,\mathrm{cal}} \le 24$), driving negative break-even thresholds ($C_{\mathrm{rev}}^* < 0$).
+  \item Derives dataset-specific break-even review thresholds ($C_{\mathrm{rev}}^*$) and operational deployment boundaries for human-in-the-loop decision support systems.
 \end{highlights}
 
 
@@ -211,10 +211,18 @@ Mondrian conformal prediction restores coverage for rare classes by splitting $D
 \begin{equation}
 q_y = \text{Quantile}\left(\{S(X_i, Y_i)\}_{i \in D_{\mathrm{cal}}^{(y)}}, \, \frac{\lceil (n_y+1)(1-\alpha) \rceil}{n_y}\right), \quad \text{for } y \in \{0, 1\}
 \end{equation}
+Under standard finite-sample discrete empirical quantile definitions, if class sample size $n_y$ is very small such that $\lceil (n_y+1)(1-\alpha) \rceil > n_y$ (for example, when $n_1 \le 4$ at $\alpha=0.10$), the quantile level saturates at $1.00$, setting $q_y = \max_{i \in D_{\mathrm{cal}}^{(y)}} S(X_i, Y_i)$ to preserve conservative validity.
+
 The Mondrian prediction set is formed by evaluating each candidate label against its class-specific quantile threshold:
 \begin{equation}
 \hat{C}_{\mathrm{Mondrian}}(X) = \{y \in \{0, 1\} \mid S(X, y) \le q_y\}
 \end{equation}
+For standard probability non-conformity $S(X,y) = 1 - \hat{P}(Y=y \mid X)$, candidate inclusions $S(X,1) \le q_1$ and $S(X,0) \le q_0$ map directly to an explicit decision probability interval for candidate label $y=1$:
+\begin{equation}
+\hat{P}(Y=1 \mid X) \in [1 - q_0, \, q_1]
+\end{equation}
+Specifically, $y=1 \in \hat{C}_{\mathrm{Mondrian}}(X)$ if and only if $\hat{P}(Y=1 \mid X) \ge 1 - q_1$, while $y=0 \in \hat{C}_{\mathrm{Mondrian}}(X)$ if and only if $\hat{P}(Y=1 \mid X) \le q_0$. When $1 - q_1 \le q_0$ (i.e., $q_0 + q_1 \ge 1$), posterior ambiguity produces multi-label set $\{0, 1\}$; when $q_0 + q_1 < 1$, non-overlapping thresholds can yield empty prediction set $\emptyset$.
+
 This construction guarantees finite-sample class-conditional validity for both classes independently \cite{vovk2012conditional}:
 \begin{equation}
 P(Y \in \hat{C}_{\mathrm{Mondrian}}(X) \mid Y = y) \ge 1 - \alpha, \quad \forall y \in \{0, 1\}
@@ -705,7 +713,7 @@ Five methodological threats to validity affect real-world deployment:
 \begin{enumerate}
     \item \textbf{Non-Stationary Distribution Shift}: Standard conformal validity relies on exchangeability between calibration set $D_{\mathrm{cal}}$ and test set $D_{\mathrm{test}}$. In deployment, temporal covariate shift or concept drift invalidates static quantiles $(q_0, q_1)$, leading to empirical coverage under-shooting \cite{barber2023conformal, tibshirani2019covariate}. Online conformal algorithms with adaptive learning rates $\gamma_t$ must be implemented to track time-varying quantiles under drift \cite{gibbs2021adaptive}.
     \item \textbf{Multi-Class Combinatorial Complexity}: This benchmark evaluates binary imbalanced tasks. In multi-class settings ($K > 2$), cost matrix $\mathbf{C} \in \mathbb{R}^{K \times K}$ contains $K(K-1)$ asymmetric off-diagonal penalties. Evaluating $2^K$ candidate set configurations introduces combinatorial complexity, requiring hierarchical Mondrian partitions \cite{cauchois2021knowing}.
-    \item \textbf{Sparse Calibration Quantile Variance \& Small-Sample Noise}: On datasets with extreme class imbalance ($\pi_1 \lesssim 0.20\%$, such as financial fraud at 0.17\% or oil spill at 4.38\%), the calibration split $D_{\mathrm{cal}}$ contains very few minority samples ($n_{1,\mathrm{cal}} = 24$ for \texttt{fraud}, $n_{1,\mathrm{cal}} = 4$ for \texttt{oil\_spill}). Under discrete empirical quantile estimation (Eq.~9), small sample size $n_1$ inflates quantile estimation variance for threshold $q_1 = S_{(\lceil (n_1+1)(1-\alpha) \rceil)}$, causing prediction set widths to fluctuate across cross-validation splits. When $n_{1,\mathrm{cal}} < 50$, standard Mondrian CP defaults to overly conservative quantile estimates that inflate multi-label abstention rates ($r_{\mathrm{abs}} > 70.00\%$). To mitigate small-sample quantile variance in high-imbalance deployments, cost-sensitive decision systems should integrate kernel-smoothed non-conformity density estimators, pooled Mondrian buckets, or clustered class-conditional conformal prediction \cite{ding2023class, shi2024rc3p}.
+    \item \textbf{Sparse Calibration Quantile Variance \& Small-Sample Noise}: On datasets with extreme class imbalance ($\pi_1 \lesssim 0.20\%$, such as financial fraud at 0.17\% or oil spill at 4.38\%), the calibration split $D_{\mathrm{cal}}$ contains very few minority samples ($n_{1,\mathrm{cal}} = 24$ for \texttt{fraud}, $n_{1,\mathrm{cal}} = 4$ for \texttt{oil\_spill}). Under discrete empirical quantile estimation (Eq.~9), small sample size $n_1$ inflates quantile estimation variance for threshold $q_1 = S_{(\lceil (n_1+1)(1-\alpha) \rceil)}$, causing prediction set widths to fluctuate across cross-validation splits. When $n_{1,\mathrm{cal}} < 30$, standard Mondrian CP defaults to overly conservative quantile estimates that inflate multi-label abstention rates ($r_{\mathrm{abs}} > 70.00\%$), leading to negative break-even thresholds ($C_{\mathrm{rev}}^* < 0$). To mitigate small-sample quantile variance in high-imbalance deployments, cost-sensitive decision systems must integrate kernel-smoothed non-conformity density estimators, pooled Mondrian buckets, linear interpolation quantiles, or rank-calibrated class-conditional conformal prediction (RC3P) \cite{ding2023class, shi2024rc3p}.
     \item \textbf{Human Expert Cognitive Fatigue}: The cost model assumes human review error rate $\epsilon_{\mathrm{hum}}$ remains constant. In practice, high abstention volume increases cognitive load, inducing expert fatigue and elevating $\epsilon_{\mathrm{hum}}$ over long shifts. System design must incorporate workload capping and expert decision verification.
     \item \textbf{Tabular Feature Representation Limits}: Benchmark evaluations rely on tabular features. Extending cost-sensitive conformal deferral to high-dimensional unstructured modalities (medical imagery, clinical notes, audio streams) requires calibrating learned representations before non-conformity scoring.
 \end{enumerate}
