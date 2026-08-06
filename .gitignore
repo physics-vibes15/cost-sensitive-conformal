@@ -13,11 +13,12 @@ env/
 .matplotlib-cache/
 
 # Results / outputs (regenerate with run_all.py)
-*.pkl
+#*.pkl
 
 # Large / licensed data (download via loaders instead)
 creditcard_2023.csv
 *.zip
+# KBS-CSC/
 
 # LaTeX build artifacts
 *.aux

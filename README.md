@@ -4,12 +4,12 @@ A leakage-safe benchmark of conformal prediction methods for imbalanced,
 cost-asymmetric binary decisions (credit, fraud, healthcare, industrial, etc.),
 with a cost-controlled abstention rule.
 
-**Core finding.** Marginal conformal prediction meets its overall coverage target
-but severely under-covers the rare, costly minority class (as low as ~0.5% on some
-datasets). Class-conditional (Mondrian) conformal prediction restores minority
-coverage to the target across all datasets. Coupled with cost-controlled
-abstention it lowers expected cost when human review is inexpensive, with a
-dataset-specific break-even that we quantify.
+**Core finding.** The benchmark confirms that marginal conformal prediction can
+meet its overall coverage target while under-covering rare, costly classes.
+Class-conditional (Mondrian) conformal prediction restores class-wise coverage
+under its exchangeability assumptions. The paper's main contribution is the
+operational analysis: asymmetric costs, review capacity, reviewer error, and
+dataset-specific break-even thresholds.
 
 ## Overall Benchmark Summary (`results_v2`)
 
@@ -136,10 +136,27 @@ Compared methods:
 
 - Conformal: `marginal_cp`, `mondrian_cp`, `aps_cp`, `raps_cp`,
   `cost_controlled_mondrian`
-- Decision baselines: `cost_tuned_threshold`, `class_weighted_threshold`
+- Decision baselines: `cost_tuned_threshold`, `class_weighted_threshold`,
+  `random_oversampling_threshold`, `smote_threshold`
 - Reject/deferral baselines: `confidence_rejector`,
   `risk_controlled_rejector`, `class_conditional_rejector`,
-  `capacity_limited_mondrian`
+  `capacity_limited_confidence_rejector`,
+  `capacity_limited_risk_controlled_rejector`,
+  `capacity_limited_class_conditional_rejector`, `capacity_limited_mondrian`
+- Budget-matched conformal baselines: `capacity_limited_aps`,
+  `capacity_limited_raps`
+
+Focal-loss classifiers are outside scope. Benchmark focuses on thresholding,
+resampling, conformal prediction, and review-budget policies.
+
+Sensitivity grid:
+
+```bash
+python scripts/run_sensitivity.py --output-dir sensitivity
+```
+
+This runs `C_FP ∈ {0.5, 1, 2}`, `C_FN ∈ {5, 10, 20, 50}`, review capacity
+`{0, 0.05, 0.10, 0.20, 0.30}`, and review cost `{0, 0.25, 0.5, 1, 2}`.
 
 Base models:
 

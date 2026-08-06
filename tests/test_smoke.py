@@ -9,6 +9,8 @@ from cost_conformal.evaluation import (
     evaluate_prediction_sets,
     prediction_mask_costs,
 )
+from scripts.run_benchmark import validate_deferral_monotonicity
+import pandas as pd
 
 
 def test_mondrian_prediction_sets_and_metrics() -> None:
@@ -66,3 +68,15 @@ def test_adaptive_conformal_predictor_returns_binary_mask() -> None:
 
     assert mask.shape == (1, 2)
     assert mask.dtype == bool
+
+
+def test_deferral_monotonicity_guard_accepts_valid_curve() -> None:
+    frame = pd.DataFrame(
+        {
+            "dataset": ["toy"] * 3,
+            "defer_cost": [0.0, 0.5, 1.0],
+            "mondrian_cost": [0.1, 0.2, 0.3],
+            "threshold_cost": [0.4, 0.4, 0.4],
+        }
+    )
+    validate_deferral_monotonicity(frame)

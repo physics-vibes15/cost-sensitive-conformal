@@ -244,9 +244,9 @@ def main() -> None:
         f"(-1 = all cores). Each cell self-checkpoints.",
         flush=True,
     )
-    # inner_max_num_threads=1 stops the base models (e.g. HGB) from oversubscribing
-    # cores while we parallelize across cells.
-    results = Parallel(n_jobs=args.jobs, inner_max_num_threads=1, verbose=10)(
+    # Threads avoid macOS loky semaphore limits. Caller should cap BLAS/OpenMP
+    # threads when using jobs > 1.
+    results = Parallel(n_jobs=args.jobs, prefer="threads", verbose=10)(
         delayed(_process_cell)(
             dataset, seed, model_name, calibration_name, args, costs, checkpoint_dir
         )
@@ -286,13 +286,33 @@ def main() -> None:
     credit_scenarios.to_csv(args.output_dir / "credit_default_scenarios.csv", index=False)
     ablations.to_csv(args.output_dir / "ablation_summary.csv", index=False)
     failures.to_csv(args.output_dir / "failure_analysis.csv", index=False)
+
+    # Post-processing: compute breakeven thresholds, noisy human review, and budget constraints
+    breakeven_summary = compute_breakeven_thresholds(deferral)
+    breakeven_summary.to_csv(args.output_dir / "breakeven_thresholds.csv", index=False)
+
+    noisy_df = compute_noisy_human_review(method_table)
+    noisy_df.to_csv(args.output_dir / "noisy_human_review.csv", index=False)
+    noisy_summary = noisy_df.groupby(["eps_hum", "c_rev"])[["total_cost", "abstention_rate"]].mean().reset_index()
+    noisy_summary.to_csv(args.output_dir / "noisy_human_review_summary.csv", index=False)
+
+    budget_summary = compute_budget_constrained(method_table)
+    budget_summary.to_csv(args.output_dir / "budget_constrained_summary.csv", index=False)
+
+    # Fixed-policy cost must be non-decreasing as review cost rises.
+    validate_deferral_monotonicity(deferral_summary)
+
     print("Rendering plots...", flush=True)
     plot_coverage_bars(
         method_table,
         args.output_dir / "coverage_bars.png",
         target_coverage=1.0 - args.alpha,
     )
-    plot_cost_abstention_frontier(frontier, args.output_dir / "cost_abstention_frontier.png")
+    plot_cost_abstention_frontier(
+        frontier,
+        args.output_dir / "cost_abstention_frontier.png",
+        method_summary=method_summary,
+    )
     plot_minority_coverage_by_dataset(
         method_table,
         args.output_dir / "minority_coverage_by_dataset.png",
@@ -301,6 +321,15 @@ def main() -> None:
     plot_deferral_sensitivity(
         deferral_summary, args.output_dir / "deferral_sensitivity.png"
     )
+
+    # Sync figures to KBS-CSC/figs/ if present
+    kbs_figs_dir = ROOT / "KBS-CSC" / "figs"
+    if kbs_figs_dir.exists():
+        import shutil
+        for fig_name in ["coverage_bars.png", "cost_abstention_frontier.png", "minority_coverage_by_dataset.png", "deferral_sensitivity.png"]:
+            src_fig = args.output_dir / fig_name
+            if src_fig.exists():
+                shutil.copy(src_fig, kbs_figs_dir / fig_name)
 
     summary_cols = [
         "method",
@@ -318,6 +347,83 @@ def main() -> None:
     ].mean().reset_index()
     print(summary[summary_cols].round(4).to_string(index=False))
     print(f"\nWrote outputs to {args.output_dir.resolve()}")
+
+
+def compute_breakeven_thresholds(deferral_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute dataset-specific break-even review threshold C_rev* for each dataset."""
+    df_zero = deferral_df[deferral_df["defer_cost"] == 0.0].copy()
+    df_zero = df_zero[df_zero["mondrian_abstain"] > 0.001].copy()
+    df_zero["c_rev_star"] = (
+        df_zero["threshold_cost"] - df_zero["mondrian_cost"]
+    ) / df_zero["mondrian_abstain"]
+    
+    grouped = df_zero.groupby("dataset")["c_rev_star"]
+    summary = grouped.agg(
+        c_rev_star_mean="mean",
+        c_rev_star_std="std",
+        c_rev_star_median="median",
+        c_rev_star_q25=lambda x: x.quantile(0.25),
+        c_rev_star_q75=lambda x: x.quantile(0.75),
+        n_samples="count"
+    ).reset_index()
+    
+    summary["c_rev_star_ci_lo"] = summary["c_rev_star_mean"] - 1.96 * (summary["c_rev_star_std"] / np.sqrt(summary["n_samples"]))
+    summary["c_rev_star_ci_hi"] = summary["c_rev_star_mean"] + 1.96 * (summary["c_rev_star_std"] / np.sqrt(summary["n_samples"]))
+    return summary.sort_values("c_rev_star_mean", ascending=False)
+
+
+def compute_noisy_human_review(method_df: pd.DataFrame, eps_values: list[float] = [0.0, 0.02, 0.05, 0.10, 0.15, 0.20]) -> pd.DataFrame:
+    """Evaluate decision cost under noisy human review error rates (eps_hum)."""
+    rows = []
+    mondrian = method_df[method_df["method"] == "mondrian_cp"].copy()
+    c_err_avg = 0.9 * 1.0 + 0.1 * 10.0  # = 1.9
+    
+    for _, row in mondrian.iterrows():
+        base_cost = row["mean_cost"]
+        abstain = row["abstention_rate"]
+        for eps in eps_values:
+            for c_rev in [0.0, 0.25, 0.5, 1.0, 2.0]:
+                total_cost = base_cost + abstain * c_rev + abstain * eps * c_err_avg
+                rows.append({
+                    "dataset": row["dataset"],
+                    "seed": row["seed"],
+                    "model": row["model"],
+                    "probability_calibration": row["probability_calibration"],
+                    "method": "mondrian_cp",
+                    "eps_hum": eps,
+                    "c_rev": c_rev,
+                    "abstention_rate": abstain,
+                    "base_cost": base_cost,
+                    "total_cost": total_cost,
+                })
+    return pd.DataFrame(rows)
+
+
+def validate_deferral_monotonicity(deferral_df: pd.DataFrame) -> None:
+    """Reject impossible decreasing cost curves before figure generation."""
+    required = {"dataset", "defer_cost", "mondrian_cost", "threshold_cost"}
+    missing = required.difference(deferral_df.columns)
+    if missing:
+        raise ValueError(f"deferral output missing columns: {sorted(missing)}")
+    policy_keys = ["dataset"]
+    for key in ("model", "probability_calibration"):
+        if key in deferral_df.columns:
+            policy_keys.append(key)
+    for policy, group in deferral_df.groupby(policy_keys, dropna=False):
+        ordered = group.sort_values("defer_cost")
+        for column in ("mondrian_cost", "threshold_cost"):
+            values = ordered[column].to_numpy(dtype=float)
+            if np.any(np.diff(values) < -1e-10):
+                raise ValueError(
+                    f"{column} decreases with review cost for policy={policy}; "
+                    "check evaluation before plotting"
+                )
+
+
+def compute_budget_constrained(method_df: pd.DataFrame) -> pd.DataFrame:
+    """Compute performance under strict review capacity constraints (r_abs <= 5%, 10%, 20%)."""
+    capacity_rows = method_df[method_df["method"].isin(["mondrian_cp", "capacity_limited_mondrian", "cost_controlled_mondrian", "cost_tuned_threshold"])].copy()
+    return capacity_rows.groupby(["method", "review_capacity"])[["marginal_coverage", "coverage_class_1", "abstention_rate", "mean_cost"]].mean().reset_index()
 
 
 def write_manifest(path: Path, args: argparse.Namespace, datasets: list[Dataset]) -> None:
@@ -518,6 +624,14 @@ def run_one_dataset(
         stratify=y_tmp,
         random_state=seed + 1,
     )
+    # Keep alpha selection data independent from final conformal calibration.
+    X_select, X_cal_final, y_select, y_cal_final = train_test_split(
+        X_cal,
+        y_cal,
+        test_size=0.50,
+        stratify=y_cal,
+        random_state=seed + 3,
+    )
 
     if probability_calibration == "none":
         X_model_train, y_model_train = X_train, y_train
@@ -536,11 +650,18 @@ def run_one_dataset(
     model.fit(X_model_train, y_model_train)
 
     log_step(dataset.name, seed, "Predicting calibration/test probabilities")
+    select_proba = calibrate_proba(
+        model,
+        X_proba_cal,
+        y_proba_cal,
+        X_select,
+        probability_calibration,
+    )
     cal_proba = calibrate_proba(
         model,
         X_proba_cal,
         y_proba_cal,
-        X_cal,
+        X_cal_final,
         probability_calibration,
     )
     test_proba = calibrate_proba(
@@ -564,7 +685,7 @@ def run_one_dataset(
         ("mondrian_cp", "mondrian"),
     ]:
         log_step(dataset.name, seed, f"Evaluating {method_name}")
-        cp = ConformalPredictor.fit(cal_proba, y_cal, alpha=alpha, mode=mode)
+        cp = ConformalPredictor.fit(cal_proba, y_cal_final, alpha=alpha, mode=mode)
         prediction_mask = cp.predict_mask(test_proba)
         if mode == "mondrian":
             mondrian_mask = prediction_mask
@@ -578,23 +699,28 @@ def run_one_dataset(
     ]:
         log_step(dataset.name, seed, f"Evaluating {method_name}")
         cp = AdaptiveConformalPredictor.fit(
-            cal_proba, y_cal, alpha=alpha, penalty=penalty, seed=seed
+            cal_proba, y_cal_final, alpha=alpha, penalty=penalty, seed=seed
         )
-        row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
+        adaptive_mask = cp.predict_mask(test_proba)
+        row = evaluate_prediction_mask(y_test, adaptive_mask, costs)
         row.update(common | {"method": method_name, "alpha": alpha})
         method_rows.append(row)
+        if method_name == "aps_cp":
+            aps_mask = adaptive_mask
+        else:
+            raps_mask = adaptive_mask
 
     log_step(dataset.name, seed, "Tuning cost-controlled Mondrian alpha")
     tuned_alpha = tune_cost_controlled_mondrian_alpha(
-        cal_proba,
-        y_cal,
+        select_proba,
+        y_select,
         costs,
         target_coverage=1.0 - alpha,
         alpha_grid=np.linspace(frontier_alpha_min, frontier_alpha_max, frontier_steps),
         seed=seed,
     )
     tuned_cp = ConformalPredictor.fit(
-        cal_proba, y_cal, alpha=tuned_alpha, mode="mondrian"
+        cal_proba, y_cal_final, alpha=tuned_alpha, mode="mondrian"
     )
     tuned_row = evaluate_prediction_mask(y_test, tuned_cp.predict_mask(test_proba), costs)
     tuned_row.update(
@@ -606,7 +732,7 @@ def run_one_dataset(
     method_rows.append(tuned_row)
 
     log_step(dataset.name, seed, "Tuning cost threshold baseline")
-    threshold = tune_cost_threshold(y_cal, cal_proba[:, 1], costs)
+    threshold = tune_cost_threshold(y_cal_final, cal_proba[:, 1], costs)
     threshold_pred = (test_proba[:, 1] >= threshold).astype(int)
     threshold_row = evaluate_hard_predictions(y_test, threshold_pred, costs)
     threshold_row.update(
@@ -630,7 +756,7 @@ def run_one_dataset(
         weighted_model,
         X_proba_cal,
         y_proba_cal,
-        X_cal,
+        X_cal_final,
         probability_calibration,
     )
     weighted_test_proba = calibrate_proba(
@@ -640,7 +766,7 @@ def run_one_dataset(
         X_test,
         probability_calibration,
     )
-    weighted_threshold = tune_cost_threshold(y_cal, weighted_cal_proba[:, 1], costs)
+    weighted_threshold = tune_cost_threshold(y_cal_final, weighted_cal_proba[:, 1], costs)
     weighted_pred = (weighted_test_proba[:, 1] >= weighted_threshold).astype(int)
     weighted_row = evaluate_hard_predictions(y_test, weighted_pred, costs)
     weighted_row.update(
@@ -652,8 +778,61 @@ def run_one_dataset(
     )
     method_rows.append(weighted_row)
 
+    log_step(dataset.name, seed, "Fitting random-oversampling baseline")
+    over_model, over_final_step = make_model(model_name, seed)
+    over_X, over_y = random_oversample(X_model_train, y_model_train, seed)
+    over_model.fit(over_X, over_y)
+    over_cal_proba = calibrate_proba(
+        over_model,
+        X_proba_cal,
+        y_proba_cal,
+        X_cal_final,
+        probability_calibration,
+    )
+    over_test_proba = calibrate_proba(
+        over_model,
+        X_proba_cal,
+        y_proba_cal,
+        X_test,
+        probability_calibration,
+    )
+    over_threshold = tune_cost_threshold(y_cal_final, over_cal_proba[:, 1], costs)
+    over_pred = (over_test_proba[:, 1] >= over_threshold).astype(int)
+    over_row = evaluate_hard_predictions(y_test, over_pred, costs)
+    over_row.update(
+        {
+            "method": "random_oversampling_threshold",
+            "alpha": np.nan,
+            "threshold": over_threshold,
+        } | common
+    )
+    method_rows.append(over_row)
+
+    log_step(dataset.name, seed, "Fitting SMOTE baseline")
+    smote_model, _ = make_model(model_name, seed)
+    smote_X, smote_y = smote(X_model_train, y_model_train, seed)
+    smote_model.fit(smote_X, smote_y)
+    smote_cal_proba = calibrate_proba(
+        smote_model, X_proba_cal, y_proba_cal, X_cal_final, probability_calibration
+    )
+    smote_test_proba = calibrate_proba(
+        smote_model, X_proba_cal, y_proba_cal, X_test, probability_calibration
+    )
+    smote_threshold = tune_cost_threshold(y_cal_final, smote_cal_proba[:, 1], costs)
+    smote_pred = (smote_test_proba[:, 1] >= smote_threshold).astype(int)
+    smote_row = evaluate_hard_predictions(y_test, smote_pred, costs)
+    smote_row.update(
+        {
+            "method": "smote_threshold",
+            "alpha": np.nan,
+            "threshold": smote_threshold,
+        }
+        | common
+    )
+    method_rows.append(smote_row)
+
     log_step(dataset.name, seed, "Tuning confidence rejector")
-    confidence_tau = tune_confidence_tau(y_cal, cal_proba, costs)
+    confidence_tau = tune_confidence_tau(y_cal_final, cal_proba, costs)
     confidence_mask = confidence_reject_mask(test_proba, confidence_tau)
     confidence_row = evaluate_prediction_mask(y_test, confidence_mask, costs)
     confidence_row.update(
@@ -667,7 +846,7 @@ def run_one_dataset(
 
     log_step(dataset.name, seed, "Tuning risk-controlled rejector")
     risk_tau = tune_risk_controlled_tau(
-        y_cal, cal_proba, target_coverage=1.0 - alpha
+        y_cal_final, cal_proba, target_coverage=1.0 - alpha
     )
     risk_row = evaluate_prediction_mask(y_test, confidence_reject_mask(test_proba, risk_tau), costs)
     risk_row.update(
@@ -681,7 +860,7 @@ def run_one_dataset(
 
     log_step(dataset.name, seed, "Tuning class-conditional rejector")
     class_taus = tune_class_conditional_tau(
-        y_cal, cal_proba, target_coverage=1.0 - alpha
+        y_cal_final, cal_proba, target_coverage=1.0 - alpha
     )
     class_reject_row = evaluate_prediction_mask(
         y_test, class_conditional_reject_mask(test_proba, class_taus), costs
@@ -694,6 +873,30 @@ def run_one_dataset(
         } | common
     )
     method_rows.append(class_reject_row)
+
+    # Match every selective baseline to the same review budget.
+    for method_name, prediction_mask in [
+        ("capacity_limited_confidence_rejector", confidence_mask),
+        (
+            "capacity_limited_risk_controlled_rejector",
+            confidence_reject_mask(test_proba, risk_tau),
+        ),
+        (
+            "capacity_limited_class_conditional_rejector",
+            class_conditional_reject_mask(test_proba, class_taus),
+        ),
+        ("capacity_limited_aps", aps_mask),
+        ("capacity_limited_raps", raps_mask),
+    ]:
+        budget_mask = capacity_limited_mask(
+            prediction_mask, test_proba, max_defer_rate=review_capacity
+        )
+        budget_row = evaluate_prediction_mask(y_test, budget_mask, costs)
+        budget_row.update(
+            {"method": method_name, "alpha": alpha, "review_capacity": review_capacity}
+            | common
+        )
+        method_rows.append(budget_row)
 
     if mondrian_mask is None:
         raise RuntimeError("Mondrian prediction mask was not computed")
@@ -759,7 +962,7 @@ def run_one_dataset(
             ("mondrian_cp", "mondrian"),
         ]:
             cp = ConformalPredictor.fit(
-                cal_proba, y_cal, alpha=float(frontier_alpha), mode=mode
+                cal_proba, y_cal_final, alpha=float(frontier_alpha), mode=mode
             )
             row = evaluate_prediction_mask(y_test, cp.predict_mask(test_proba), costs)
             row.update(
@@ -779,7 +982,7 @@ def run_one_dataset(
         seed,
         model_name,
         probability_calibration,
-        y_cal,
+        y_cal_final,
         y_test,
         cal_proba,
         test_proba,
@@ -893,6 +1096,51 @@ def balanced_sample_weight(y: np.ndarray) -> np.ndarray:
     present = counts > 0
     weights[present] = y.size / (present.sum() * counts[present])
     return weights[y]
+
+
+def random_oversample(
+    X: np.ndarray, y: np.ndarray, seed: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Balance training data by duplicating minority rows only.
+
+    Resampling happens after the train split, so calibration and test rows stay
+    untouched. This is a simple SMOTE-free baseline with no new dependency.
+    """
+    y = np.asarray(y, dtype=int)
+    classes, counts = np.unique(y, return_counts=True)
+    if classes.size != 2 or counts[0] == counts[1]:
+        return X, y
+    rng = np.random.default_rng(seed)
+    minority = classes[np.argmin(counts)]
+    majority_count = int(counts.max())
+    minority_idx = np.flatnonzero(y == minority)
+    extra_idx = rng.choice(
+        minority_idx,
+        size=majority_count - int(counts.min()),
+        replace=True,
+    )
+    idx = np.concatenate([np.arange(y.size), extra_idx])
+    rng.shuffle(idx)
+    return X[idx], y[idx]
+
+
+def smote(
+    X: np.ndarray, y: np.ndarray, seed: int
+) -> tuple[np.ndarray, np.ndarray]:
+    """Balance numeric training data with simple minority interpolation."""
+    y = np.asarray(y, dtype=int)
+    classes, counts = np.unique(y, return_counts=True)
+    if classes.size != 2 or counts[0] == counts[1]:
+        return X, y
+    rng = np.random.default_rng(seed)
+    minority = classes[np.argmin(counts)]
+    minority_X = np.asarray(X)[y == minority]
+    n_extra = int(counts.max() - counts.min())
+    left = rng.integers(0, minority_X.shape[0], size=n_extra)
+    right = rng.integers(0, minority_X.shape[0], size=n_extra)
+    mix = rng.random(n_extra)[:, None]
+    synthetic = minority_X[left] + mix * (minority_X[right] - minority_X[left])
+    return np.concatenate([X, synthetic]), np.concatenate([y, np.full(n_extra, minority)])
 
 
 def tune_confidence_tau(
