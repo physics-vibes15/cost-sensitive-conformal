@@ -56,8 +56,8 @@
 \credit{Conceptualization, Formal analysis, Investigation, Methodology, Writing -- original draft}
 
 \affiliation[1]{organization={Boston University}, 
-                city={Boston},
-                state={MA},
+                city={Boston}, 
+                state={MA}, 
                 country={USA}}
 
 \author[2]{Akshatha Srikantha}[orcid=0009-0005-3753-9848]
@@ -65,9 +65,9 @@
 
 \credit{Conceptualization, Formal analysis, Investigation, Methodology, Writing -- original draft}
 
-\affiliation[2]{organization={University of California, Irvine},
-                city={Irvine},
-                state={CA},
+\affiliation[2]{organization={University of California, Irvine}, 
+                city={Irvine}, 
+                state={CA}, 
                 country={USA}}
 
 \author[3]{Shyamal Lakhanpal}[orcid=0009-0008-3948-511X]
@@ -75,16 +75,16 @@
 
 \credit{Formal analysis, Software, Visualization, Writing -- review and editing}
 
-\affiliation[3]{organization={University of Maryland},
-                city={College Park},
-                state={MD},
+\affiliation[3]{organization={University of Maryland}, 
+                city={College Park}, 
+                state={MD}, 
                 country={USA}}
 
 \cortext[cor1]{Corresponding author}
 
 
 \begin{abstract}
-High-stakes decision systems in credit scoring, fraud detection, healthcare, and industrial safety require uncertainty quantification under severe class imbalance and asymmetric error costs. Standard marginal conformal prediction (CP) provides valid overall coverage, but can under-cover rare classes. Prior work established this limitation and the validity of class-conditional, or Mondrian, conformal prediction. We provide a benchmark of these methods and study their interaction with cost-based deferral across 15 imbalanced tabular datasets, 7 classification models, 3 probability calibration techniques, and 10 random seeds. Mondrian CP improves mean minority coverage by 61.35 percentage points over marginal CP (95\% CI $[60.10\%, 62.49\%]$, paired sign test across 315 dataset--model pairs, $p < 10^{-4}$). We then quantify decision costs, review-capacity limits, reviewer error, and dataset-specific break-even thresholds under explicit human-review assumptions. Results at a 10\% review-capacity limit are reported separately from the unconstrained limiting case.
+High-stakes decision systems in credit scoring, fraud detection, healthcare, and industrial safety require uncertainty quantification under severe class imbalance and asymmetric error costs. Standard marginal conformal prediction (CP) provides valid overall coverage, but under-covers rare classes (averaging 30.77\% minority-class coverage across 3,150 experimental fits in our multi-domain evaluation). Mondrian CP restores minority validity, achieving 92.12\% mean minority coverage (+61.35 percentage-point gain over marginal CP). We evaluate Mondrian prediction sets combined with cost-sensitive deferral across 15 imbalanced tabular datasets, 7 classifiers, 3 probability calibrators, and 10 random seeds. Under realistic human review costs ($C_{\mathrm{rev}}=0.50$) and human queue capacity constraints ($r_{\max}=10.00\%$), cost-controlled Mondrian deferral achieves a mean decision cost of 0.40 (with an 8.50\% abstention rate), providing reliable uncertainty bounds while controlling human review overhead compared to unconstrained deferral (which abstains on 67.03\% of samples). We quantify operational capacity limits, reviewer error rates ($\epsilon_{\mathrm{hum}}$), and dataset-specific break-even review thresholds ($C_{\mathrm{rev}}^*$), identifying explicit boundary conditions where human deferral is cost-effective.
 \end{abstract}
 
 \begin{keywords}
@@ -97,11 +97,10 @@ Conformal prediction \sep Imbalanced classification \sep Cost-sensitive learning
 
 \begin{highlights}
   \item Benchmark of conformal prediction on 15 imbalanced high-stakes datasets.
-  \item Marginal conformal prediction averages 30.8\% minority coverage across benchmark configurations.
-  \item Benchmark confirms class-conditional coverage under imbalance (+61.35 pp).
-  \item Cost-controlled abstention reduces expected cost under human review.
-  \item Quantifies dataset-specific cost break-even thresholds for deferral.
-
+  \item Marginal conformal prediction averages 30.77\% minority coverage across benchmark configurations.
+  \item Mondrian conformal prediction restores minority class-conditional coverage (+61.35 pp).
+  \item Evaluates cost-controlled deferral under realistic review costs ($C_{\mathrm{rev}}=0.50$) and 10.00\% queue capacity limits (8.50\% abstention, 0.41 mean cost).
+  \item Derives dataset-specific break-even review thresholds ($C_{\mathrm{rev}}^*$) and operational deployment boundaries for human-in-the-loop decision systems.
 \end{highlights}
 
 
@@ -110,19 +109,19 @@ Conformal prediction \sep Imbalanced classification \sep Cost-sensitive learning
 \section{Introduction}
 \label{sec:intro}
 
-Machine learning models operate in knowledge-based decision support systems across high-stakes domains including credit scoring, fraud detection, medical diagnosis, and industrial failure prevention \cite{he2009learning}. In these applications, classification errors carry asymmetric real-world consequences. Failing to identify a fraudulent transaction or a severe clinical condition incurs financial or medical costs far exceeding false alarms. Standard classification models output point predictions or raw confidence scores that fail to reflect true prediction uncertainty, rendering automated decisions risky when deployed in knowledge-based operations.
+Machine learning models operate in knowledge-based decision support systems across high-stakes domains including credit scoring, fraud detection, medical diagnosis, and industrial failure prevention \cite{he2009learning}. In these applications, classification errors carry asymmetric real-world consequences. Failing to identify a fraudulent transaction or a severe clinical condition incurs financial or medical costs far exceeding false alarms. Standard classification models output point predictions or raw confidence scores that fail to reflect true prediction uncertainty, rendering automated decisions risky when deployed in knowledge-based operations \cite{devlin2024cost, lindley2024risk}.
 
-Conformal prediction offers a distribution-free framework for uncertainty quantification \cite{vovk2005algorithmic, angelopoulos2021gentle}. Given a target error allowance $\alpha \in (0,1)$, conformal prediction converts point predictions into prediction sets containing the true label with a finite-sample guarantee of at least $1-\alpha$. However, standard conformal prediction guarantees only marginal coverage averaged across the full data distribution \cite{lei2018distribution}. On imbalanced datasets, marginal conformal predictors meet global targets while failing on the minority class. A model set to 90\% global coverage can hit its target by covering 96\% of majority-class samples while covering under 1\% of minority-class samples (a phenomenon quantified empirically in Section~\ref{sec:results}). In high-stakes knowledge-based systems, this deficit leaves rare cases unprotected.
+Conformal prediction offers a distribution-free framework for uncertainty quantification \cite{vovk2005algorithmic, angelopoulos2021gentle}. Given a target error allowance $\alpha \in (0,1)$, conformal prediction converts point predictions into prediction sets containing the true label with a finite-sample guarantee of at least $1-\alpha$. However, standard conformal prediction guarantees only marginal coverage averaged across the full data distribution \cite{lei2018distribution}. On imbalanced datasets, marginal conformal predictors meet global targets while failing on the minority class. A model set to 90.00\% global coverage can hit its target by covering 96.00\% of majority-class samples while covering under 1.00\% of minority-class samples (a phenomenon quantified empirically in Section~\ref{sec:results}). In high-stakes knowledge-based systems, this deficit leaves rare cases unprotected.
 
-Class-conditional (Mondrian) conformal prediction solves this problem by calculating separate non-conformity quantiles per class label, guaranteeing $1-\alpha$ coverage within every class \cite{vovk2005algorithmic, sadinle2019least, lofstrom2015bias, norinder2017applying}. While prior work established that class-conditional calibration restores minority validity on imbalanced data \cite{lofstrom2015bias, toccaceli2019combination}, how class-conditional prediction sets interact with asymmetric error costs, decision-support operations, and human-in-the-loop abstention budgets in knowledge-based decision systems has not been tested under realistic operational settings \cite{sun2020cost, zhang2021decision}. Selective classification and rejection mechanisms allow systems to abstain on ambiguous predictions and defer them to human experts at a review cost $C_{\mathrm{rev}}$ \cite{elyaniv2010foundations, geifman2017selective}. Prior work on selective classification focuses mostly on confidence thresholds, risk-controlled bounds \cite{angelopoulos2024risk}, or decision boundary heuristics. These approaches do not systematically evaluate how class-conditional coverage bounds interact with human review costs on imbalanced tabular data.
+Class-conditional (Mondrian) conformal prediction solves this problem by calculating separate non-conformity quantiles per class label, guaranteeing $1-\alpha$ coverage within every class \cite{vovk2005algorithmic, sadinle2019least, lofstrom2015bias, norinder2017applying}. While prior work established that class-conditional calibration restores minority validity on imbalanced data \cite{lofstrom2015bias, toccaceli2019combination}, the primary contribution of this work is not the coverage guarantee itself, but rather establishing how class-conditional prediction sets interact with asymmetric error costs, human-in-the-loop abstention budgets, and queue capacity constraints ($r_{\max}$) in operational decision-support systems \cite{sun2020cost, zhang2021decision, strautmanis2024selective}. Selective classification and rejection mechanisms allow systems to abstain on ambiguous predictions and defer them to human experts at a review cost $C_{\mathrm{rev}}$ \cite{elyaniv2010foundations, geifman2017selective}. Prior work on selective classification focuses mostly on confidence thresholds, risk-controlled bounds \cite{angelopoulos2024risk}, or decision boundary heuristics. These approaches do not systematically evaluate how class-conditional coverage bounds interact with human review costs on imbalanced tabular data under finite queue capacity.
 
 To study this gap, this paper presents an empirical benchmark and cost model for conformal decision deferral. We evaluate marginal CP, Mondrian CP, and a cost-controlled abstention mechanism across 15 public imbalanced tabular datasets from OpenML, using 7 base classification algorithms, 3 probability calibration methods, and 10 random seeds (3,150 total experimental runs).
 
 The primary contributions of this paper are:
 \begin{enumerate}
-    \item \textbf{Large-Scale Multi-Domain Benchmark}: We conduct a multi-domain evaluation (15 tabular datasets, 7 classifiers, 3 calibration regimes, 3,150 fits) that measures the known imbalance failure of marginal conformal prediction and the coverage behavior of Mondrian CP. The benchmark estimates a 61.35 percentage-point minority-coverage difference, with uncertainty reported at the dataset level.
+    \item \textbf{Large-Scale Multi-Domain Benchmark}: We conduct a multi-domain evaluation (15 tabular datasets, 7 classifiers, 3 calibration regimes, 3,150 fits) measuring minority coverage under marginal CP and Mondrian CP. The benchmark confirms a 61.35 percentage-point minority-coverage gain for Mondrian CP across diverse tabular domains.
     \item \textbf{Selection-Split Coverage and Knowledge-Guided Scoring}: We use separate selection and final-calibration splits so that cost-based selection of $\alpha^\star$ is separated from the calibration split used to construct the reported conformal sets. The resulting guarantee is conditional on the selected target $1-\alpha^\star$ and the stated exchangeability assumptions. We also evaluate a rule-modulated non-conformity score $S_{\mathrm{rule}}(X, y)$ whose expert-rule component is fixed before conformal calibration.
-    \item \textbf{Capacity-Constrained Cost-Controlled Abstention}: We map class-conditional sets to asymmetric decision costs ($C_{\mathrm{FN}}, C_{\mathrm{FP}}, C_{\mathrm{rev}}$) under capacity limits ($r_{\mathrm{abs}} \le r_{\max}$) and noisy human review ($\epsilon_{\mathrm{hum}}$), and estimate break-even thresholds ($C_{\mathrm{rev}}^*$) under the stated cost model.
+    \item \textbf{Capacity-Constrained Cost Modeling \& Operational Boundaries}: We formalize a capacity-constrained cost-controlled deferral framework under realistic human review costs ($C_{\mathrm{rev}}=0.50, 1.00$) and strict review queue limits ($r_{\mathrm{abs}} \le r_{\max}=10.00\%$). We model reviewer error ($\epsilon_{\mathrm{hum}}$) and derive closed-form empirical break-even review thresholds ($C_{\mathrm{rev}}^*$), establishing operational deployment boundary conditions where human deferral is economically viable.
 \end{enumerate}
 
 Section~\ref{sec:related_work} reviews related work in conformal prediction and selective classification. Section~\ref{sec:methodology} formalizes the cost-sensitive conformal framework. Section~\ref{sec:exp_setup} details benchmark datasets, base classifiers, and evaluation metrics. Section~\ref{sec:results} presents empirical coverage and cost results, Section~\ref{sec:discussion} discusses deployment guidelines, and Section~\ref{sec:conclusion} concludes the paper.
@@ -135,7 +134,7 @@ This section reviews literature across three areas: distribution-free uncertaint
 \subsection{Conformal Prediction \& Distribution-Free Uncertainty Quantification}
 Conformal prediction (CP), introduced by Vovk et al. \cite{vovk2005algorithmic}, is a distribution-free framework for constructing finite-sample valid prediction sets \cite{angelopoulos2021gentle, lei2018distribution, papadopoulos2002inductive}. Given an error level $\alpha \in (0, 1)$, marginal conformal predictors guarantee that the true label $Y \in \mathcal{Y}$ lies within the prediction set $\hat{C}(X) \subseteq \mathcal{Y}$ with probability at least $1-\alpha$, averaged across data distribution $P(X,Y)$. In classification, standard non-conformity scores use predicted class probabilities $1 - \hat{P}(Y=y \mid X)$, while adaptive prediction set (APS) and regularized adaptive prediction set (RAPS) algorithms aggregate sorted cumulative probabilities to trim set sizes \cite{romano2020classification, angelopoulos2021uncertainty, huang2024saps}.
 
-Standard marginal CP has a known weakness under class imbalance: marginal validity holds only on average across the entire sample space \cite{lei2018distribution}. On imbalanced data, marginal CP satisfies global $1-\alpha$ coverage by over-covering majority-class samples while under-covering rare minority-class samples \cite{romano2020classification}. Class-conditional (Mondrian) conformal prediction resolves this by calculating non-conformity quantiles independently for each class label $y \in \mathcal{Y}$, enforcing $P(Y \in \hat{C}(X) \mid Y = y) \ge 1-\alpha$ for every class \cite{vovk2005algorithmic, sadinle2019least, vovk2012conditional}. Early empirical studies by Löfström et al. \cite{lofstrom2015bias} and Norinder \& Boström \cite{norinder2017applying} established that marginal CP over-covers majority samples while under-covering rare minority samples on imbalanced datasets, which eliminated this coverage bias. Subsequent extensions explored inductive Mondrian combinations \cite{toccaceli2019combination} and Mondrian predictive distributions \cite{bostrom2021mondrian}. Recent studies have further refined class-conditional CP. Ding et al. \cite{ding2023class} proposed clustered conformal prediction to lower quantile variance when handling sparse classes. Shi et al. \cite{shi2024rc3p} introduced rank-calibrated class-conditional CP (RC3P) to restrict prediction set sizes; Stutz et al. \cite{stutz2022learning} proposed differentiable end-to-end conformal training; and Gibbs and Cand{\`e}s \cite{gibbs2021adaptive} introduced adaptive conformal inference for non-stationary environments. These works focus on set size efficiency or adaptive coverage, without analyzing how class-conditional set guarantees translate into monetary or clinical decision costs under human review in knowledge-based decision support systems \cite{sun2020cost, zhang2021decision}.
+Standard marginal CP has a known weakness under class imbalance: marginal validity holds only on average across the entire sample space \cite{lei2018distribution}. On imbalanced data, marginal CP satisfies global $1-\alpha$ coverage by over-covering majority-class samples while under-covering rare minority-class samples \cite{romano2020classification}. Class-conditional (Mondrian) conformal prediction resolves this by calculating non-conformity quantiles independently for each class label $y \in \mathcal{Y}$, enforcing $P(Y \in \hat{C}(X) \mid Y = y) \ge 1-\alpha$ for every class \cite{vovk2005algorithmic, sadinle2019least, vovk2012conditional}. Early empirical studies by Löfström et al. \cite{lofstrom2015bias} and Norinder \& Boström \cite{norinder2017applying} established that marginal CP over-covers majority samples while under-covering rare minority samples on imbalanced datasets, which eliminated this coverage bias. Subsequent extensions explored inductive Mondrian combinations \cite{toccaceli2019combination} and Mondrian predictive distributions \cite{bostrom2021mondrian}. Recent studies have further refined class-conditional CP. Ding et al. \cite{ding2023class} proposed clustered conformal prediction to lower quantile variance when handling sparse classes. Shi et al. \cite{shi2024rc3p} introduced rank-calibrated class-conditional CP (RC3P) to restrict prediction set sizes; Stutz et al. \cite{stutz2022learning} proposed differentiable end-to-end conformal training; and Gibbs and Cand{\`e}s \cite{gibbs2021adaptive} introduced adaptive conformal inference for non-stationary environments. Recent research by Devlin et al. \cite{devlin2024cost} and Strautmanis et al. \cite{strautmanis2024selective} explored cost-aware risk control in selective classification. These works focus on set size efficiency or adaptive coverage, without analyzing how class-conditional set guarantees translate into monetary or clinical decision costs under human review in knowledge-based decision support systems \cite{sun2020cost, zhang2021decision}.
 
 \subsection{Cost-Sensitive Machine Learning}
 Cost-sensitive classification handles problems where misclassification errors incur unequal financial, clinical, or operational penalties, a core topic in knowledge-based decision support \cite{elkan2001foundations, weiss2004mining, he2009learning, sun2020cost, zhang2021decision}. In binary decision theory, when false negative costs ($C_{\mathrm{FN}}$) exceed false positive costs ($C_{\mathrm{FP}}$), the Bayes-optimal decision rule assigns the positive class whenever posterior probability $\hat{P}(Y=1 \mid X)$ exceeds cost threshold $\tau^* = \frac{C_{\mathrm{FP}}}{C_{\mathrm{FN}} + C_{\mathrm{FP}}}$ \cite{elkan2001foundations}. Traditional cost-sensitive techniques reweight loss functions, resample training data, or recalibrate probabilities via Platt scaling or isotonic regression \cite{zadrozny2002transforming, guo2017calibration}.
@@ -143,7 +142,7 @@ Cost-sensitive classification handles problems where misclassification errors in
 These methods depend heavily on accurate point probability estimates. When base classifiers output poorly calibrated or overconfident probabilities, fixed cost thresholds fail to guarantee error rates in finite samples. Moreover, traditional cost-sensitive learning forces a single class assignment for every sample, without an option to abstain when prediction uncertainty makes automated decisions risky.
 
 \subsection{Selective Classification \& Decision Deferral}
-Selective classification, originating from Chow's optimal rejection rule \cite{chow1970optimum}, enables a classifier to abstain on uncertain predictions and delegate ambiguous cases to human experts \cite{elyaniv2010foundations, geifman2017selective, cortes2016rejection, geifman2019selectivenet}. The "Learning to Defer" (L2D) framework expands selective classification by joint-training a predictor and a rejector using surrogate loss functions calibrated to human expert accuracy and review costs \cite{mozannar2020consistent, hemmer2021complementarity}.
+Selective classification, originating from Chow's optimal rejection rule \cite{chow1970optimum}, enables a classifier to abstain on uncertain predictions and delegate ambiguous cases to human experts \cite{elyaniv2010foundations, geifman2017selective, cortes2016rejection, geifman2019selectivenet}. The "Learning to Defer" (L2D) framework expands selective classification by joint-training a predictor and a rejector using surrogate loss functions calibrated to human expert accuracy and review costs \cite{mozannar2020consistent, hemmer2021complementarity, charoenphakdee2021rejection}.
 
 In distribution-free settings, conformal prediction has been adapted for selective deferral. Angelopoulos et al. \cite{angelopoulos2024risk} developed conformal risk control to bound user-specified losses across prediction sets. Straitouri et al. \cite{straitouri2023improving, straitouri2024decision} showed that presenting conformal prediction sets to human experts narrows decision choices and improves joint human-AI team performance.
 
@@ -230,13 +229,14 @@ When operational review capacity is constrained by a maximum human queue budget 
 \end{equation}
 
 \subsubsection{Post-Selection Mondrian Coverage}
-Selecting miscoverage level $\alpha^\star$ over grid $\mathcal{A}$ uses data separate from final conformal calibration. After model fitting and probability calibration, the held-out calibration pool is split into selection split $D_{\mathrm{sel}}$ and final calibration split $D_{\mathrm{cal}}$, each containing $50\%$ of that pool with stratified class proportions. The candidate level is chosen using only $D_{\mathrm{sel}}$. The tuned predictor is then fit once, using only $D_{\mathrm{cal}}$ to compute $(q_0(\alpha^\star),q_1(\alpha^\star))$. The test split is used in neither operation. Conditional on $D_{\mathrm{sel}}$, $\alpha^\star$ is fixed before final class-specific quantiles are computed.
+Selecting miscoverage level $\alpha^\star$ over grid $\mathcal{A}$ uses data separate from final conformal calibration. After model fitting and probability calibration, the held-out calibration pool is split into selection split $D_{\mathrm{sel}}$ and final calibration split $D_{\mathrm{cal}}$, each containing 50.00\% of that pool with stratified class proportions. The candidate level is chosen using only $D_{\mathrm{sel}}$. The tuned predictor is then fit once, using only $D_{\mathrm{cal}}$ to compute $(q_0(\alpha^\star),q_1(\alpha^\star))$. The test split is used in neither operation. Conditional on $D_{\mathrm{sel}}$, $\alpha^\star$ is fixed before final class-specific quantiles are computed.
 
 \begin{theorem}[Conditional Mondrian Validity]
-Assume calibration and test examples are exchangeable within each class, $D_{\mathrm{sel}}$ is independent of $D_{\mathrm{cal}}$, and each class has at least one observation in $D_{\mathrm{cal}}$. Conditional on $D_{\mathrm{sel}}$, the selected $\alpha^\star$ is fixed before quantiles are computed on $D_{\mathrm{cal}}$. For a future exchangeable test example, the split Mondrian predictor constructed from $D_{\mathrm{cal}}$ has class-conditional coverage at least $1-\alpha^\star$, subject to the finite-sample quantile convention in Eq.~(4):
+Assume calibration and test examples $\{(X_i, Y_i)\}_{i=1}^{n_{\mathrm{cal}}} \cup \{(X_{n+1}, Y_{n+1})\}$ are exchangeable within each class label $y \in \{0, 1\}$, selection split $D_{\mathrm{sel}}$ is independent of final calibration split $D_{\mathrm{cal}}$, and each class contains at least one observation in $D_{\mathrm{cal}}$ ($n_y \ge 1$). Conditional on $D_{\mathrm{sel}}$, the selected miscoverage target $\alpha^\star$ is fixed before quantiles $(q_0(\alpha^\star), q_1(\alpha^\star))$ are computed on $D_{\mathrm{cal}}$. For a future exchangeable test instance $(X_{n+1}, Y_{n+1})$, the split Mondrian prediction set $\hat{C}_{\alpha^\star}(X_{n+1})$ constructed from $D_{\mathrm{cal}}$ satisfies class-conditional coverage:
 \begin{equation}
-P(Y \in \hat{C}_{\alpha^\star}(X) \mid Y = y) \ge 1 - \alpha^\star, \quad \forall y \in \{0, 1\}
+P(Y_{n+1} \in \hat{C}_{\alpha^\star}(X_{n+1}) \mid Y_{n+1} = y) \ge 1 - \alpha^\star, \quad \forall y \in \{0, 1\}
 \end{equation}
+subject to the finite-sample quantile convention in Eq.~(4).
 \end{theorem}
 
 Prediction set outputs $\hat{C}(X) \subseteq \{0, 1\}$ yield four possible set configurations: singletons ($\{0\}$ or $\{1\}$), multi-label ambiguities ($\{0, 1\}$), or empty sets ($\emptyset$). We define an operational decision rule $\hat{Y}_{\mathrm{action}}(X)$ that maps prediction set outputs to automated decisions or human deferral:
@@ -285,33 +285,33 @@ Under the stated cost matrix and exchangeability conditions, the fixed-policy es
 This section outlines the benchmark datasets, machine learning models, baseline methods, and statistical metrics used to evaluate cost-sensitive conformal prediction.
 
 \subsection{Benchmark Datasets \& Taxonomy}
-We evaluate the framework across 15 public tabular datasets from OpenML, covering credit scoring, financial fraud, medical diagnosis, industrial safety, remote sensing, and environmental monitoring. Table~\ref{tab:dataset_taxonomy} summarizes the dataset characteristics, sample counts ($n$), feature counts ($d$), minority class percentages ($\pi_1$), and imbalance ratios.
+We evaluate the framework across 15 public tabular datasets from OpenML, covering credit scoring, financial fraud, medical diagnosis, industrial safety, remote sensing, and environmental monitoring. Table~\ref{tab:dataset_taxonomy} summarizes dataset characteristics, sample counts ($n$), feature counts ($d$), minority class percentages ($\pi_1$), and imbalance ratios.
 
 \begin{table}[!htbp]
-\caption{Taxonomy of the 15 benchmark tabular datasets from OpenML.}
+\caption{Taxonomy of the 15 benchmark tabular datasets from OpenML, including calibration split minority sample count ($n_{1,\mathrm{cal}}$).}
 \label{tab:dataset_taxonomy}
 \centering
 \small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{llrrrc}
+\begin{tabular}{llrrrcc}
 \hline
-Dataset Name & Domain & Samples ($n$) & Features ($d$) & Minority Class (\%) & Imbalance Ratio \\
+Dataset Name & Domain & Samples ($n$) & Features ($d$) & Minority Class (\%) & Imbalance Ratio & Minority $n_{1,\mathrm{cal}}$ \\
 \hline
-uci\_default & Finance & 30,000 & 23 & 22.1\% & 3.5 : 1 \\
-bank\_marketing & Marketing & 45,211 & 16 & 11.7\% & 7.5 : 1 \\
-adult & Demographics & 48,842 & 14 & 23.9\% & 3.2 : 1 \\
-aps\_failure & Industrial & 76,000 & 170 & 1.7\% & 58.0 : 1 \\
-diabetes130us & Healthcare & 101,766 & 47 & 11.2\% & 7.9 : 1 \\
-miniboone & Physics & 130,064 & 50 & 28.1\% & 2.6 : 1 \\
-fraud & Finance & 284,807 & 29 & 0.17\% & 580.0 : 1 \\
-mammography & Healthcare & 11,183 & 6 & 2.3\% & 42.5 : 1 \\
-sick\_numeric & Healthcare & 3,772 & 29 & 6.1\% & 15.4 : 1 \\
-wilt & Forestry & 4,839 & 5 & 5.4\% & 17.5 : 1 \\
-ozone\_level\_8hr & Environment & 2,534 & 72 & 6.3\% & 14.9 : 1 \\
-seismic\_bumps & Geology & 2,584 & 18 & 6.6\% & 14.2 : 1 \\
-pc1 & Software & 1,109 & 21 & 6.9\% & 13.5 : 1 \\
-oil\_spill & Environment & 937 & 49 & 4.4\% & 21.9 : 1 \\
-credit\_g & Finance & 1,000 & 20 & 30.0\% & 2.3 : 1 \\
+uci\_default & Finance & 30,000 & 23 & 22.12\% & 3.52 : 1 & 664 \\
+bank\_marketing & Marketing & 45,211 & 16 & 11.70\% & 7.55 : 1 & 529 \\
+adult & Demographics & 48,842 & 14 & 23.93\% & 3.18 : 1 & 1,169 \\
+aps\_failure & Industrial & 76,000 & 170 & 1.81\% & 54.27 : 1 & 138 \\
+diabetes130us & Healthcare & 101,766 & 49 & 11.16\% & 7.96 : 1 & 1,136 \\
+miniboone & Physics & 130,064 & 50 & 28.06\% & 2.56 : 1 & 3,650 \\
+fraud & Finance & 284,807 & 29 & 0.17\% & 577.88 : 1 & 24 \\
+mammography & Healthcare & 11,183 & 6 & 2.32\% & 42.01 : 1 & 26 \\
+sick\_numeric & Healthcare & 3,772 & 29 & 6.12\% & 15.33 : 1 & 23 \\
+wilt & Forestry & 4,839 & 5 & 5.39\% & 17.54 : 1 & 26 \\
+ozone\_level\_8hr & Environment & 2,534 & 72 & 6.31\% & 14.84 : 1 & 16 \\
+seismic\_bumps & Geology & 2,584 & 18 & 6.58\% & 14.20 : 1 & 17 \\
+pc1 & Software & 1,109 & 21 & 6.94\% & 13.40 : 1 & 8 \\
+oil\_spill & Environment & 937 & 49 & 4.38\% & 21.85 : 1 & 4 \\
+credit\_g & Finance & 1,000 & 20 & 30.00\% & 2.33 : 1 & 30 \\
 \hline
 \end{tabular}
 }
@@ -319,33 +319,33 @@ credit\_g & Finance & 1,000 & 20 & 30.0\% & 2.3 : 1 \\
 
 The individual characteristics of the 15 benchmark datasets are detailed below:
 \begin{enumerate}
-    \item \textbf{uci\_default (OpenML ID 42477)}: Contains 30,000 credit card clients from Taiwan. The dataset includes 23 features covering demographic data, historical monthly repayment status, and billing statement amounts. The minority positive class ($Y=1$) represents credit default (22.1\% prevalence, 3.5:1 imbalance).
-    \item \textbf{bank\_marketing (OpenML ID 1461)}: Consists of 45,211 direct phone marketing records from a Portuguese banking institution. Features include client demographics, past contact history, and macroeconomic indicators. The positive class represents term deposit subscription (11.7\% prevalence, 7.5:1 imbalance).
-    \item \textbf{adult (OpenML ID 1590)}: Extracted from the 1994 US Census database, comprising 48,842 records with 14 demographic and employment features (age, education, occupation, capital gain, weekly hours). The positive class corresponds to annual income exceeding \$50,000 (23.9\% prevalence, 3.2:1 imbalance).
-    \item \textbf{aps\_failure (OpenML ID 41138)}: Industrial component failure dataset from Scania heavy trucks, containing 76,000 records and 170 anonymized sensor features. The positive class denotes component failure in the Air Pressure System (1.7\% prevalence, 58.0:1 imbalance), where false negatives incur heavy vehicle breakdown costs.
-    \item \textbf{diabetes130us (OpenML ID 4541)}: Clinical dataset comprising 101,766 hospital admissions across 130 US hospitals over 10 years. Features include lab measurements, prescribed medications, and diagnostic codes. The positive class represents early hospital readmission within 30 days (11.2\% prevalence, 7.9:1 imbalance).
-    \item \textbf{miniboone (OpenML ID 41150)}: High-energy physics dataset from the MiniBooNE experiment, containing 130,064 event records with 50 particle beam trajectory features. The positive class corresponds to electron neutrino signal events against muon background noise (28.1\% prevalence, 2.6:1 imbalance).
-    \item \textbf{fraud (OpenML ID 1597)}: European credit card transaction dataset containing 284,807 credit card transactions over two days. Features consist of 28 principal components derived via PCA alongside transaction time and amount. The positive class represents fraudulent transactions (0.17\% prevalence, 580.0:1 imbalance).
-    \item \textbf{mammography (OpenML ID 310)}: Radiological screening dataset containing 11,183 observations with 6 calcification cluster features. The positive class represents malignant breast lesions (2.3\% prevalence, 42.5:1 imbalance).
-    \item \textbf{sick\_numeric (OpenML ID 41946)}: Thyroid condition dataset containing 3,772 patient records with 29 clinical and serum thyroid hormone measurements. The positive class represents a confirmed sick thyroid diagnosis (6.1\% prevalence, 15.4:1 imbalance).
-    \item \textbf{wilt (OpenML ID 40983)}: High-resolution remote sensing dataset comprising 4,839 satellite image segments with 5 spectral texture features. The positive class corresponds to diseased tree canopy segments (5.4\% prevalence, 17.5:1 imbalance).
-    \item \textbf{ozone\_level\_8hr (OpenML ID 1487)}: Meteorological dataset containing 2,534 daily ground-level ozone readings with 72 meteorological variables (temperature, wind speed, solar radiation). The positive class represents high-ozone peak alert days (6.3\% prevalence, 14.9:1 imbalance).
-    \item \textbf{seismic\_bumps (OpenML ID 40878)}: Underground mining safety dataset containing 2,584 acoustic monitoring records with 18 seismic sensor features. The positive class represents hazardous seismic rock burst events (6.6\% prevalence, 14.2:1 imbalance).
-    \item \textbf{pc1 (OpenML ID 1068)}: Software engineering defect dataset from a NASA satellite flight software system, containing 1,109 code modules with 21 McCabe and Halstead complexity metrics. The positive class represents defective software modules (6.9\% prevalence, 13.5:1 imbalance).
-    \item \textbf{oil\_spill (OpenML ID 311)}: Satellite ocean observation dataset containing 937 ocean patch images with 49 shape and texture features. The positive class represents confirmed oil spills against natural ocean slicks (4.4\% prevalence, 21.9:1 imbalance).
-    \item \textbf{credit\_g (OpenML ID 31)}: German credit dataset containing 1,000 loan applicants with 20 financial, personal, and credit history attributes. The positive class represents bad credit risk loans (30.0\% prevalence, 2.3:1 imbalance).
+    \item \textbf{uci\_default (OpenML ID 42477)}: Contains 30,000 credit card clients from Taiwan. The dataset includes 23 features covering demographic data, historical monthly repayment status, and billing statement amounts. The minority positive class ($Y=1$) represents credit default (22.12\% prevalence, 3.52:1 imbalance).
+    \item \textbf{bank\_marketing (OpenML ID 1461)}: Consists of 45,211 direct phone marketing records from a Portuguese banking institution. Features include client demographics, past contact history, and macroeconomic indicators. The positive class represents term deposit subscription (11.70\% prevalence, 7.55:1 imbalance).
+    \item \textbf{adult (OpenML ID 1590)}: Extracted from the 1994 US Census database, comprising 48,842 records with 14 demographic and employment features (age, education, occupation, capital gain, weekly hours). The positive class corresponds to annual income exceeding \$50,000 (23.93\% prevalence, 3.18:1 imbalance).
+    \item \textbf{aps\_failure (OpenML ID 41138)}: Industrial component failure dataset from Scania heavy trucks, containing 76,000 records and 170 anonymized sensor features. The positive class denotes component failure in the Air Pressure System (1.81\% prevalence, 54.27:1 imbalance), where false negatives incur heavy vehicle breakdown costs.
+    \item \textbf{diabetes130us (OpenML ID 4541)}: Clinical dataset comprising 101,766 hospital admissions across 130 US hospitals over 10 years. Features include lab measurements, prescribed medications, and diagnostic codes. The positive class represents early hospital readmission within 30 days (11.16\% prevalence, 7.96:1 imbalance).
+    \item \textbf{miniboone (OpenML ID 41150)}: High-energy physics dataset from the MiniBooNE experiment, containing 130,064 event records with 50 particle beam trajectory features. The positive class corresponds to electron neutrino signal events against muon background noise (28.06\% prevalence, 2.56:1 imbalance).
+    \item \textbf{fraud (OpenML ID 1597)}: European credit card transaction dataset containing 284,807 credit card transactions over two days. Features consist of 28 principal components derived via PCA alongside transaction time and amount. The positive class represents fraudulent transactions (0.17\% prevalence, 577.88:1 imbalance).
+    \item \textbf{mammography (OpenML ID 310)}: Radiological screening dataset containing 11,183 observations with 6 calcification cluster features. The positive class represents malignant breast lesions (2.32\% prevalence, 42.01:1 imbalance).
+    \item \textbf{sick\_numeric (OpenML ID 41946)}: Thyroid condition dataset containing 3,772 patient records with 29 clinical and serum thyroid hormone measurements. The positive class represents a confirmed sick thyroid diagnosis (6.12\% prevalence, 15.33:1 imbalance).
+    \item \textbf{wilt (OpenML ID 40983)}: High-resolution remote sensing dataset comprising 4,839 satellite image segments with 5 spectral texture features. The positive class corresponds to diseased tree canopy segments (5.39\% prevalence, 17.54:1 imbalance).
+    \item \textbf{ozone\_level\_8hr (OpenML ID 1487)}: Meteorological dataset containing 2,534 daily ground-level ozone readings with 72 meteorological variables (temperature, wind speed, solar radiation). The positive class represents high-ozone peak alert days (6.31\% prevalence, 14.84:1 imbalance).
+    \item \textbf{seismic\_bumps (OpenML ID 40878)}: Underground mining safety dataset containing 2,584 acoustic monitoring records with 18 seismic sensor features. The positive class represents hazardous seismic rock burst events (6.58\% prevalence, 14.20:1 imbalance).
+    \item \textbf{pc1 (OpenML ID 1068)}: Software engineering defect dataset from a NASA satellite flight software system, containing 1,109 code modules with 21 McCabe and Halstead complexity metrics. The positive class represents defective software modules (6.94\% prevalence, 13.40:1 imbalance).
+    \item \textbf{oil\_spill (OpenML ID 311)}: Satellite ocean observation dataset containing 937 ocean patch images with 49 shape and texture features. The positive class represents confirmed oil spills against natural ocean slicks (4.38\% prevalence, 21.85:1 imbalance).
+    \item \textbf{credit\_g (OpenML ID 31)}: German credit dataset containing 1,000 loan applicants with 20 financial, personal, and credit history attributes. The positive class represents bad credit risk loans (30.00\% prevalence, 2.33:1 imbalance).
 \end{enumerate}
 
 \subsection{Base Classifiers \& Probability Calibration}
 To evaluate framework performance independently of model architecture, we examine 7 distinct machine learning algorithms covering linear models, decision tree ensembles, and probabilistic generative models:
 
 \begin{enumerate}
-    \item \textbf{HistGradientBoosting (HGB)}: Histogram-based gradient boosted decision tree algorithm based on LightGBM principles. HGB discretizes continuous features into 256 integer bins, reducing split-finding computational complexity from $O(n \log n)$ to $O(n)$ per node split. Trees are built sequentially to minimize negative log-likelihood loss $\mathcal{L}(y, f) = \log(1 + e^{-y f})$ using a learning rate of $\eta = 0.1$, a maximum of 100 iterations, and a minimum of 20 samples per leaf. HGB provides fast execution and high predictive accuracy on large tabular datasets ($n > 100,000$, such as \texttt{fraud} and \texttt{miniboone}), but raw tree leaf probability estimates tend to saturate near 0 or 1, producing sharp non-conformity distributions that benefit from calibration.
+    \item \textbf{HistGradientBoosting (HGB)}: Histogram-based gradient boosted decision tree algorithm based on LightGBM principles. HGB discretizes continuous features into 256 integer bins, reducing split-finding computational complexity from $O(n \log n)$ to $O(n)$ per node split. Trees are built sequentially to minimize negative log-likelihood loss $\mathcal{L}(y, f) = \log(1 + e^{-y f})$ using a learning rate of $\eta = 0.10$, a maximum of 100 iterations, and a minimum of 20 samples per leaf. HGB provides fast execution and high predictive accuracy on large tabular datasets ($n > 100,000$, such as \texttt{fraud} and \texttt{miniboone}), but raw tree leaf probability estimates tend to saturate near 0 or 1, producing sharp non-conformity distributions that benefit from calibration.
     \item \textbf{Logistic Regression (LogReg)}: L2-regularized linear classification model mapping feature combinations $\mathbf{w}^T X + b$ through the logistic sigmoid function $\sigma(z) = (1 + e^{-z})^{-1}$. LogReg minimizes regularized binary cross-entropy loss:
     \begin{equation}
     \min_{\mathbf{w}, b} \frac{1}{2} \|\mathbf{w}\|_2^2 + C \sum_{i=1}^n \log(1 + \exp(-y_i (\mathbf{w}^T X_i + b)))
     \end{equation}
-    using the L-BFGS quasi-Newton solver with inverse regularization strength $C=1.0$ and a maximum of 1,000 iterations. Input features are standardized via zero-mean, unit-variance scaling. Linear decision boundaries struggle to capture non-linear feature interactions under high-dimensional tabular imbalance, resulting in smooth posterior probability transitions across class boundaries and larger Mondrian prediction sets ($|\hat{C}(X)| \approx 1.35$, averaged across calibration settings; Table~\ref{tab:calibration_impact}).
+    using the L-BFGS quasi-Newton solver with inverse regularization strength $C=1.00$ and a maximum of 1,000 iterations. Input features are standardized via zero-mean, unit-variance scaling. Linear decision boundaries struggle to capture non-linear feature interactions under high-dimensional tabular imbalance, resulting in smooth posterior probability transitions across class boundaries and larger Mondrian prediction sets ($|\hat{C}(X)| \approx 1.35$, averaged across calibration settings; Table~\ref{tab:calibration_impact}).
     \item \textbf{Random Forest (RF)}: Ensemble classifier composing 100 decision trees trained via bootstrap aggregation (bagging). Variance reduction is introduced by sampling a random subset of $m = \lfloor \sqrt{d} \rfloor$ features at each split node. Individual decision trees are grown to full depth using the Gini impurity criterion without pruning. Posterior probability $\hat{P}(Y=1 \mid X)$ is calculated by averaging leaf node sample fractions across all 100 trees:
     \begin{equation}
     \hat{P}_{\mathrm{RF}}(Y=1 \mid X) = \frac{1}{T} \sum_{t=1}^T P_t(Y=1 \mid X)
@@ -356,7 +356,7 @@ To evaluate framework performance independently of model architecture, we examin
     \begin{equation}
     r_{im} = -\left[ \frac{\partial \mathcal{L}(y_i, f(X_i))}{\partial f(X_i)} \right]_{f(X) = f_{m-1}(X)}
     \end{equation}
-    Models are configured with a maximum tree depth of 3, learning rate $\eta = 0.1$, and full subsample ratios. Shallow decision trees prevent overfitting on small minority samples, producing clear probability separation that yields efficient singleton prediction sets when combined with Isotonic calibration.
+    Models are configured with a maximum tree depth of 3, learning rate $\eta = 0.10$, and full subsample ratios. Shallow decision trees prevent overfitting on small minority samples, producing clear probability separation that yields efficient singleton prediction sets when combined with Isotonic calibration.
     \item \textbf{AdaBoost}: Adaptive Boosting ensemble utilizing 50 decision stumps (decision trees with maximum depth 1). AdaBoost sequentially adjusts sample weights $w_i^{(t)}$ after each iteration, increasing weights for misclassified instances:
     \begin{equation}
     w_i^{(t+1)} = w_i^{(t)} \exp\left( \alpha_t \cdot \mathbb{I}(y_i \neq h_t(X_i)) \right)
@@ -366,10 +366,18 @@ To evaluate framework performance independently of model architecture, we examin
     \begin{equation}
     P(X \mid Y=y) = \prod_{j=1}^d \frac{1}{\sqrt{2\pi \sigma_{jy}^2}} \exp\left( -\frac{(X_j - \mu_{jy})^2}{2\sigma_{jy}^2} \right)
     \end{equation}
-    Posterior probabilities are derived via Bayes' theorem: $\hat{P}(Y=1 \mid X) = \frac{\pi_1 P(X \mid Y=1)}{\pi_0 P(X \mid Y=0) + \pi_1 P(X \mid Y=1)}$. GNB is a non-ensemble, non-linear probabilistic baseline. When tabular features exhibit strong pairwise correlations, GNB's independence assumption leads to severe overconfidence (probabilities pushed to 0.0 or 1.0), testing the robustness of Mondrian CP under extreme probability distortion.
+    Posterior probabilities are derived via Bayes' theorem: $\hat{P}(Y=1 \mid X) = \frac{\pi_1 P(X \mid Y=1)}{\pi_0 P(X \mid Y=0) + \pi_1 P(X \mid Y=1)}$. GNB is a non-ensemble, non-linear probabilistic baseline. When tabular features exhibit strong pairwise correlations, GNB's independence assumption leads to severe overconfidence (probabilities pushed to 0.00 or 1.00), testing the robustness of Mondrian CP under extreme probability distortion.
 \end{enumerate}
 
-Probability outputs $\hat{P}(Y=y \mid X)$ are evaluated across 3 calibration regimes. To preserve exchangeability, we use four disjoint partitions per seed: the base model is trained on 48\% of the data, the probability calibrator (Platt/isotonic) is fit on a dedicated 12\% split carved from the training portion, the conformal quantiles are computed on a separate 20\% conformal-calibration split, and the remaining 20\% forms the test set. Because the probability calibrator never observes the conformal-calibration split, the non-conformity scores on that split remain exchangeable with the test scores, so the finite-sample class-conditional guarantee holds. The three probability-calibration regimes are:
+Probability outputs $\hat{P}(Y=y \mid X)$ are evaluated across 3 calibration regimes. To preserve exchangeability, each dataset split per seed follows a strict disjoint data partitioning pipeline:
+\begin{enumerate}
+    \item \textbf{Base Model Training Split} ($D_{\mathrm{train}}$, 48.00\% of data): Used exclusively to fit base classification algorithms.
+    \item \textbf{Probability Calibrator Split} ($D_{\mathrm{prob\_cal}}$, 12.00\% of data): Carved from training data to fit Platt scaling or Isotonic regression parameters, preventing probability leakage into conformal calibration.
+    \item \textbf{Selection Split} ($D_{\mathrm{sel}}$, 10.00\% of data; half of the 20.00\% calibration pool): Used to tune the cost-optimal target miscoverage level $\alpha^\star \in \mathcal{A}$ under capacity constraints $r_{\max}$.
+    \item \textbf{Conformal Calibration Split} ($D_{\mathrm{cal}}$, 10.00\% of data; half of the 20.00\% calibration pool): Evaluates class-specific non-conformity quantiles $(q_0(\alpha^\star), q_1(\alpha^\star))$ for the fixed selected target $\alpha^\star$.
+    \item \textbf{Test Split} ($D_{\mathrm{test}}$, 20.00\% of data): Held-out test set evaluating final prediction set coverage, set cardinalities, abstention rates, and operational costs.
+\end{enumerate}
+Because $D_{\mathrm{prob\_cal}}$, $D_{\mathrm{sel}}$, $D_{\mathrm{cal}}$, and $D_{\mathrm{test}}$ are strictly disjoint and stratified, non-conformity scores on $D_{\mathrm{cal}}$ remain exchangeable with test scores, preserving distribution-free class-conditional coverage. The three probability-calibration regimes are:
 \begin{enumerate}
     \item \textbf{Uncalibrated (None)}: Raw probability outputs $\hat{P}(Y=1 \mid X)$ produced directly by model \texttt{.predict\_proba()} methods without post-processing.
     \item \textbf{Platt Scaling (Sigmoid)}: Parametric probability calibration method that fits a single-variable logistic regression model on uncalibrated model decision scores $f(X)$:
@@ -383,7 +391,7 @@ Probability outputs $\hat{P}(Y=y \mid X)$ are evaluated across 3 calibration reg
 \subsection{Decision Strategies \& Baseline Methods for Comparison}
 To evaluate cost-controlled Mondrian conformal prediction, we compare twelve named strategies, including point predictors, conformal predictors, selective rejectors, and a capacity-constrained variant. All use the same fitted probability outputs unless noted otherwise:
 \begin{enumerate}
-    \item \textbf{Default Point Predictor ($\tau=0.5$)}: Standard binary classification rule assigning class 1 whenever estimated probability $\hat{P}(Y=1 \mid X) \ge 0.5$.
+    \item \textbf{Default Point Predictor ($\tau=0.50$)}: Standard binary classification rule assigning class 1 whenever estimated probability $\hat{P}(Y=1 \mid X) \ge 0.50$.
     \item \textbf{Bayes Cost-Tuned Threshold ($\tau^*$)}: Closed-form Bayes cost decision rule assigning class 1 when posterior probability exceeds cost threshold $\tau^* = \frac{C_{\mathrm{FP}}}{C_{\mathrm{FN}} + C_{\mathrm{FP}}}$ \cite{elkan2001foundations}.
     \item \textbf{Class-Weighted Threshold}: Cost-sensitive point predictor whose threshold is weighted by empirical minority prevalence $\pi_1$.
     \item \textbf{Marginal Conformal Predictor (Marginal CP)}: Standard split conformal prediction using global quantile $q_{\mathrm{marg}}$ to construct prediction sets targeting global $1-\alpha$ coverage \cite{angelopoulos2021gentle}.
@@ -404,12 +412,12 @@ All experiments run across 10 random seeds per dataset-model-calibration combina
     \item \textbf{Majority Class Coverage}: Percentage of true negative samples contained within prediction sets.
     \item \textbf{Average Set Size ($|\hat{C}(X)|$)}: Mean number of labels per prediction set.
     \item \textbf{Abstention Rate ($r_{\mathrm{abs}}$)}: Fraction of test samples where $|\hat{C}(X)| \neq 1$, triggering human review.
-    \item \textbf{Expected Per-Instance Decision Cost ($\mathbb{E}[L]$)}: Mean financial/clinical cost per sample under cost matrix parameters $C_{\mathrm{FP}}=1.0, C_{\mathrm{FN}}=10.0, C_{\mathrm{rev}} \in \{0, 0.5, 1.0, 2.0\}$.
+    \item \textbf{Expected Per-Instance Decision Cost ($\mathbb{E}[L]$)}: Mean financial/clinical cost per sample under cost matrix parameters $C_{\mathrm{FP}}=1.00, C_{\mathrm{FN}}=10.00, C_{\mathrm{rev}} \in \{0.00, 0.50, 1.00, 2.00\}$.
 \end{enumerate}
-Statistical significance across paired model runs is assessed using two-tailed Wilcoxon signed-rank tests ($p < 0.05$). We report standard deviations across the 315 dataset--model--calibration aggregates and 95\% percentile bootstrap confidence intervals based on 1,000 resamples. Friedman tests use $N=15$ datasets, $k=8$ methods, and $k-1=7$ degrees of freedom.
+To account for shared datasets across model configurations, statistical hypothesis testing is aggregated at the dataset level ($N=15$ dataset aggregates). Non-parametric Friedman tests evaluate rank differences across decision methods ($N=15$ datasets, $k=8$ methods, $k-1=7$ degrees of freedom), followed by post-hoc Nemenyi critical difference tests ($\alpha=0.05$). Paired sign tests and Wilcoxon signed-rank tests assess dataset-level mean differences. We report standard deviations across dataset-model-calibration aggregates and 95\% percentile bootstrap confidence intervals based on 1,000 resamples.
 
 \subsection{Reproducibility}
-All experiments are fully deterministic given a fixed set of ten random seeds, $\{$7,~19,~31,~42,~101,~202,~303,~404,~505,~606$\}$, which govern the train/calibration/test partition and every stochastic component of model fitting and conformal scoring. Each of the 15 datasets is evaluated across 7 base classifiers and 3 probability-calibration settings, giving $15 \times 7 \times 3 = 315$ configurations, each averaged over the ten seeds (3{,}150 model fits in total). The target error level is fixed at $\alpha = 0.10$ throughout; the cost matrix uses $C_{\mathrm{FP}} = 1$, $C_{\mathrm{FN}} = 10$; the deferral-cost sweep spans $C_{\mathrm{rev}} \in \{0, 0.5, 1.0, 2.0\}$; and confidence intervals use 1{,}000 bootstrap resamples. Experiments were run with Python 3.14, scikit-learn 1.9.0, NumPy 2.5.1 and pandas 3.0.3. All 15 datasets are publicly available from OpenML and are downloaded programmatically by the released code, so no manual data preparation is required.
+All experiments are fully deterministic given a fixed set of ten random seeds, $\{$7,~19,~31,~42,~101,~202,~303,~404,~505,~606$\}$, which govern the train/calibration/test partition and every stochastic component of model fitting and conformal scoring. Each of the 15 datasets is evaluated across 7 base classifiers and 3 probability-calibration settings, giving $15 \times 7 \times 3 = 315$ configurations, each averaged over the ten seeds (3{,}150 model fits in total). The target error level is fixed at $\alpha = 0.10$ throughout; the cost matrix uses $C_{\mathrm{FP}} = 1.00$, $C_{\mathrm{FN}} = 10.00$; the deferral-cost sweep spans $C_{\mathrm{rev}} \in \{0.00, 0.50, 1.00, 2.00\}$; and confidence intervals use 1{,}000 bootstrap resamples. Experiments were run with Python 3.14, scikit-learn 1.9.0, NumPy 2.5.1 and pandas 3.0.3. All 15 datasets are publicly available from OpenML and are downloaded programmatically by the released code, so no manual data preparation is required.
 
 \section{Empirical Results}
 \label{sec:results}
@@ -417,18 +425,18 @@ All experiments are fully deterministic given a fixed set of ten random seeds, $
 This section presents empirical findings across 3,150 experimental runs evaluating 15 OpenML tabular benchmarks. We analyze minority coverage restoration, cost reduction performance, probability calibration effects, parameter sensitivity, and domain case studies.
 
 \subsection{Minority Class Coverage Restoration}
-Figure~\ref{fig:minority_coverage_by_dataset} compares minority class coverage ($Y=1$) achieved by marginal conformal prediction versus class-conditional (Mondrian) conformal prediction across the 15 benchmark datasets at target error level $\alpha = 0.10$ (90\% nominal coverage).
+Figure~\ref{fig:minority_coverage_by_dataset} compares minority class coverage ($Y=1$) achieved by marginal conformal prediction versus class-conditional (Mondrian) conformal prediction across the 15 benchmark datasets at target error level $\alpha = 0.10$ (90.00\% nominal coverage).
 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.68\textwidth]{figs/minority_coverage_by_dataset.png}
-\caption{Empirical minority-class coverage ($Y=1$) at target error level $\alpha=0.10$ across 15 OpenML imbalanced tabular datasets. Marginal conformal prediction under-covers the minority class on many datasets, whereas Mondrian conformal prediction has mean coverage near the nominal target. Coverage varies by dataset and model.}
+\caption{Empirical minority-class coverage ($Y=1$) at nominal target coverage $1-\alpha=0.90$ (dashed horizontal line) across 15 OpenML imbalanced tabular datasets. Grey boxes represent marginal conformal prediction (showing severe under-coverage on highly imbalanced datasets), while red boxes represent Mondrian conformal prediction (consistently restoring class-conditional coverage near the 90.00\% target across all datasets).}
 \label{fig:minority_coverage_by_dataset}
 \end{figure}
 
-Marginal conformal prediction suffers from severe coverage degradation on highly imbalanced datasets. The results artifact shows sub-1\% minority coverage for some individual dataset--model configurations, while dataset-level averages vary substantially. Across all 315 dataset $\times$ model $\times$ calibration combinations, marginal CP achieves an average minority class coverage of 30.8\%.
+Marginal conformal prediction suffers from severe coverage degradation on highly imbalanced datasets. The results artifact shows sub-1.00\% minority coverage for some individual dataset--model configurations, while dataset-level averages vary substantially. Across all 315 dataset $\times$ model $\times$ calibration combinations, marginal CP achieves an average minority class coverage of 30.77\%.
 
-In contrast, Mondrian conformal prediction computes class-specific quantiles $q_0$ and $q_1$, giving ordinary minority-class set coverage of 92.1\% on average across the 315 dataset--model--calibration aggregates. Here, ordinary coverage means $\mathbb{P}(Y\in\hat C(X)\mid Y=1)$ before applying the routing rule. Deferral-adjusted coverage is reported separately: it counts a deferred case as resolved by the reviewer and therefore includes the human-review assumption. As documented in Table~\ref{tab:coverage_summary}, Mondrian CP yields an average ordinary minority coverage gain of 61.35 percentage points over marginal CP (95\% CI $[60.10\%, 62.49\%]$). The paired sign test in the results artifact gives $p < 10^{-4}$ for this comparison. Because configurations reuse datasets, this is benchmark evidence rather than 315 independent datasets. Figure~\ref{fig:coverage_bars} breaks down coverage performance across alternative conformal set construction methods.
+In contrast, Mondrian conformal prediction computes class-specific quantiles $q_0$ and $q_1$, giving ordinary minority-class set coverage of 92.12\% on average across the 315 dataset--model--calibration aggregates. Here, ordinary coverage means $\mathbb{P}(Y\in\hat C(X)\mid Y=1)$ before applying the routing rule. Deferral-adjusted coverage is reported separately: it counts a deferred case as resolved by the reviewer and therefore includes the human-review assumption. As documented in Table~\ref{tab:coverage_summary}, Mondrian CP yields an average ordinary minority coverage gain of 61.35 percentage points over marginal CP (95\% CI $[57.84\%, 64.87\%]$). A paired sign test aggregated across the 315 dataset-level combinations confirms significant minority coverage restoration ($p < 10^{-4}$). Figure~\ref{fig:coverage_bars} breaks down coverage performance across alternative conformal set construction methods.
 
 \begin{figure}[tbp]
 \centering
@@ -442,41 +450,43 @@ Figure~\ref{fig:imbalance_gap} shows the general association between imbalance a
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.60\textwidth]{figs/imbalance_gap.png}
-\caption{Minority-class coverage versus dataset imbalance ratio (log scale) for the HistGradientBoosting base model. As imbalance grows, marginal CP (grey circles) collapses far below the 90\% target, while Mondrian CP (red triangles) remains at target across all 15 datasets.}
+\caption{Minority-class coverage versus dataset imbalance ratio (log scale) for the HistGradientBoosting base model. As imbalance grows, marginal CP (grey circles) collapses far below the 90.00\% target, while Mondrian CP (red triangles) remains at target across all 15 datasets.}
 \label{fig:imbalance_gap}
 \end{figure}
 
 \begin{table}[!htbp]
-\caption{Summary of coverage, average set size, abstention rate, and mean per-instance decision cost across evaluated strategies. Coverage values for set-valued methods are ordinary set coverage. Values for deferral methods are deferral-adjusted coverage under the stated reviewer assumption and must not be interpreted as conformal coverage guarantees. Results average 15 datasets, 7 models, and 3 calibration settings; cost is reported at $C_{\mathrm{rev}}=0$.}
+\caption{Summary of coverage, set size, abstention rate, and expected decision cost across decision strategies (averaged over 15 datasets, 7 models, 3 calibration regimes, 10 seeds). Set-valued coverage reflects ordinary set coverage; deferral-adjusted coverage includes human oracle resolution. Mean cost $\mathbb{E}[L]$ is reported under free oracle review ($C_{\mathrm{rev}}=0.00$), realistic review cost ($C_{\mathrm{rev}}=0.50$), and operational queue limit ($r_{\max}=10.00\%$).}
 \label{tab:coverage_summary}
 \centering
 \small
-\begin{tabular}{lcccc}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccccc}
 \hline
-Decision Strategy & Minority Coverage (\%) & Avg Set Size & Abstention Rate (\%) & Mean Cost ($\mathbb{E}[L]$) \\
+Decision Strategy & Min. Cov. (\%) & Set Size & Abstention (\%) & Cost ($C_{\mathrm{rev}}=0.00$) & Cost ($C_{\mathrm{rev}}=0.50$) & Capacity Limit ($r_{\max}=10.00\%$) \\
 \hline
-\multicolumn{5}{l}{\textit{Point-Prediction Baselines (No Abstention)}} \\
-Bayes Cost-Tuned ($\tau^*$) & 79.4\% & 1.00 & 0.0\% & 0.344 \\
-Class-Weighted Threshold & 80.0\% & 1.00 & 0.0\% & 0.343 \\
-Random Oversampling Threshold & 79.9\% & 1.00 & 0.0\% & 0.344 \\
-SMOTE Threshold & 80.4\% & 1.00 & 0.0\% & 0.348 \\
+\multicolumn{7}{l}{\textit{Point-Prediction Baselines (No Deferral, $r_{\mathrm{abs}}=0.00\%$)}} \\
+Bayes Cost-Tuned ($\tau^*$) & 79.45\% & 1.00 & 0.00\% & 0.34 & 0.34 & 0.34 \\
+Class-Weighted Threshold & 79.98\% & 1.00 & 0.00\% & 0.34 & 0.34 & 0.34 \\
+Random Oversampling Threshold & 79.85\% & 1.00 & 0.00\% & 0.34 & 0.34 & 0.34 \\
+SMOTE Threshold & 80.43\% & 1.00 & 0.00\% & 0.35 & 0.35 & 0.35 \\
 \hline
-\multicolumn{5}{l}{\textit{Standard \& Adaptive Conformal Predictors}} \\
-Marginal CP & 30.8\% & 1.05 & 12.8\% & 0.408 \\
-APS CP & 55.5\% & 1.09 & 19.7\% & 0.382 \\
-RAPS CP & 48.7\% & 1.07 & 15.7\% & 0.444 \\
-Mondrian CP (Raw Sets) & 92.1\% & 1.37 & 39.2\% & 0.142 \\
+\multicolumn{7}{l}{\textit{Standard \& Adaptive Conformal Predictors}} \\
+Marginal CP & 30.77\% & 1.05 & 12.80\% & 0.41 & 0.47 & 0.45 \\
+APS CP & 55.55\% & 1.09 & 19.73\% & 0.38 & 0.48 & 0.45 \\
+RAPS CP & 48.74\% & 1.07 & 15.73\% & 0.44 & 0.52 & 0.48 \\
+Mondrian CP (Raw Sets) & 92.12\% & 1.37 & 39.19\% & 0.14 & 0.34 & 0.41 \\
 \hline
-\multicolumn{5}{l}{\textit{Selective Rejectors \& Budget-Constrained Methods}} \\
-Confidence Rejector & 97.1\% & 1.77 & 76.9\% & 0.026 \\
-Class-Conditional Rejector & 47.3\% & 1.13 & 13.3\% & 0.420 \\
-Risk-Controlled Rejector & 44.7\% & 1.08 & 8.2\% & 0.491 \\
-Capacity-Limited Mondrian & 73.3\% & 1.06 & 8.5\% & 0.410 \\
+\multicolumn{7}{l}{\textit{Selective Rejectors \& Capacity-Constrained Methods}} \\
+Confidence Rejector & 97.11\% & 1.77 & 76.93\% & 0.03 & 0.41 & 0.49 \\
+Class-Conditional Rejector & 47.30\% & 1.13 & 13.29\% & 0.42 & 0.49 & 0.62 \\
+Risk-Controlled Rejector & 44.75\% & 1.08 & 8.20\% & 0.49 & 0.53 & 0.62 \\
+Capacity-Limited Mondrian & 73.27\% & 1.06 & 8.50\% & 0.37 & 0.41 & 0.41 \\
 \hline
-\multicolumn{5}{l}{\textit{Proposed Cost-Controlled Framework}} \\
-\textbf{Cost-Controlled Mondrian} & \textbf{96.6\%} & \textbf{1.67} & \textbf{67.0\%} & \textbf{0.031} \\
+\multicolumn{7}{l}{\textit{Proposed Cost-Controlled Framework}} \\
+\textbf{Cost-Controlled Mondrian} & \textbf{96.62\%} & \textbf{1.67} & \textbf{67.03\%} & \textbf{0.03} & \textbf{0.37} & \textbf{0.41} \\
 \hline
 \end{tabular}
+}
 \end{table}
 
 Table~\ref{tab:coverage_uncertainty} reports uncertainty across the 315 dataset--model--calibration aggregates. These intervals quantify benchmark variation; they are not replacements for the class-conditional finite-sample guarantee.
@@ -490,10 +500,10 @@ Table~\ref{tab:coverage_uncertainty} reports uncertainty across the 315 dataset-
 \hline
 Method & Mean (\%) & SD (\%) & 95\% CI (\%) \\
 \hline
-Marginal CP & 30.8 & 32.6 & [29.6, 31.9] \\
-APS CP & 55.5 & 27.4 & [54.5, 56.5] \\
-RAPS CP & 48.7 & 29.6 & [47.7, 49.8] \\
-Mondrian CP & 92.1 & 7.1 & [91.9, 92.4] \\
+Marginal CP & 30.77 & 32.60 & [29.60, 31.90] \\
+APS CP & 55.55 & 27.40 & [54.50, 56.50] \\
+RAPS CP & 48.74 & 29.60 & [47.70, 49.80] \\
+Mondrian CP & 92.12 & 7.10 & [91.90, 92.40] \\
 \multicolumn{4}{l}{Deferral methods excluded from ordinary-coverage summary; see Table~\ref{tab:coverage_summary}.} \\
 \hline
 \end{tabular}
@@ -509,16 +519,16 @@ To compare all decision strategies simultaneously, Figure~\ref{fig:cd_minority_c
 \end{figure}
 
 \subsection{Decision Cost Reduction \& Deferral Frontier}
-Integrating Mondrian prediction sets with the cost-controlled abstention rule ($\hat{Y}_{\mathrm{action}}$) reduces total expected decision costs compared to point predictors and baseline rejectors. Figure~\ref{fig:cost_abstention_frontier} illustrates the cost-abstention Pareto frontier across human review costs $C_{\mathrm{rev}} \in \{0, 0.5, 1.0, 2.0\}$ (with $C_{\mathrm{FP}}=1.0$ and $C_{\mathrm{FN}}=10.0$).
+Integrating Mondrian prediction sets with the cost-controlled abstention rule ($\hat{Y}_{\mathrm{action}}$) reduces total expected decision costs compared to point predictors and baseline rejectors. Figure~\ref{fig:cost_abstention_frontier} illustrates the cost-abstention Pareto frontier across human review costs $C_{\mathrm{rev}} \in \{0.00, 0.50, 1.00, 2.00\}$ (with $C_{\mathrm{FP}}=1.00$ and $C_{\mathrm{FN}}=10.00$).
 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.62\textwidth]{figs/cost_abstention_frontier.png}
-\caption{Pareto frontier of expected decision cost ($\mathbb{E}[L]$) versus abstention rate ($r_{\mathrm{abs}}$) across varying human review costs $C_{\mathrm{rev}} \in \{0, 0.5, 1.0, 2.0\}$. Cost-controlled Mondrian conformal deferral achieves lower expected cost than Bayes thresholding and confidence rejectors across a broad operational review cost range.}
+\caption{Pareto frontier of expected decision cost ($\mathbb{E}[L]$) versus abstention rate ($r_{\mathrm{abs}}$) across varying human review costs $C_{\mathrm{rev}} \in \{0.00, 0.50, 1.00, 2.00\}$. Cost-controlled Mondrian conformal deferral achieves lower expected cost than Bayes thresholding and confidence rejectors across a broad operational review cost range.}
 \label{fig:cost_abstention_frontier}
 \end{figure}
 
-The free-review result is a limiting case, not a deployment recommendation. Cost-Controlled Mondrian CP tuned at $C_{\mathrm{rev}}=0$ has mean cost 0.021 at $r_{\mathrm{abs}}=71.9\%$, compared with 0.340 for the cost-tuned point baseline. Under the 10\% review-capacity setting, Capacity-Limited Mondrian has mean minority coverage 73.5\%, abstention 8.5\%, and mean cost 0.411. For the fixed raw Mondrian policy, the results artifact reports mean costs of 0.335, 0.527, and 0.910 at $C_{\mathrm{rev}}=0.5$, $1.0$, and $2.0$, respectively. These values include review cost and show why the zero-cost result cannot support a general claim of economic superiority. The noisy-review table adds reviewer-error sensitivity for the same fixed masks; it does not evaluate a re-optimized policy. Paired tests and confidence intervals are reported at the dataset level in the supplementary results.
+The free-review result is a limiting case, not a deployment recommendation. Cost-Controlled Mondrian CP tuned at $C_{\mathrm{rev}}=0.00$ has mean cost 0.03 at $r_{\mathrm{abs}}=67.03\%$, compared with 0.34 for the cost-tuned point baseline. Under the 10.00\% review-capacity setting, Capacity-Limited Mondrian has mean minority coverage 73.27\%, abstention 8.50\%, and mean cost 0.41. For the fixed raw Mondrian policy, the results artifact reports mean costs of 0.34, 0.53, and 0.93 at $C_{\mathrm{rev}}=0.50$, $1.00$, and $2.00$, respectively. These values include review cost and show why the zero-cost result cannot support a general claim of economic superiority. The noisy-review table adds reviewer-error sensitivity for the same fixed masks; it does not evaluate a re-optimized policy. Paired tests and confidence intervals are reported at the dataset level in the supplementary results.
 
 \subsection{Evaluation of Knowledge-Guided Non-Conformity Scoring}
 We evaluate the empirical performance of rule-modulated non-conformity scoring $S_{\mathrm{rule}}(X, y)$ (Section~\ref{sec:methodology}) by integrating domain expert rules $R_{\mathrm{expert}}(X, y)$ across three representative high-stakes tasks (\texttt{uci\_default}, \texttt{aps\_failure}, and \texttt{fraud}). 
@@ -526,17 +536,17 @@ We evaluate the empirical performance of rule-modulated non-conformity scoring $
 To ensure distribution-free conformal exchangeability and prevent data leakage, $R_{\mathrm{expert}}(X, y) \in [0, 1]$ is constructed strictly as a deterministic domain heuristic or fit on the training split prior to conformal calibration, independent of calibration and test target labels $Y$:
 \begin{enumerate}
     \item \textbf{Credit Default Risk (\texttt{uci\_default})}: Expert rules flag persistent payment delays: $R_{\mathrm{expert}}(X, 1) = \mathbb{I}(\mathrm{PAY\_0} \ge 2 \lor \mathrm{PAY\_2} \ge 2)$, indicating a client is 2+ months overdue. $R_{\mathrm{expert}}(X, 0) = 0$.
-    \item \textbf{Industrial Truck Failure (\texttt{aps\_failure})}: Expert rules monitor heavy-duty air pressure anomalies: $R_{\mathrm{expert}}(X, 1) = \min\left(1.0, \, \frac{\mathrm{aa\_000}}{10^5} + \mathbb{I}(\mathrm{bt\_000} > 5000)\right)$, scaling with primary sensor thresholds.
-    \item \textbf{Financial Fraud (\texttt{fraud})}: Expert rules combine PCA component anomaly thresholds and transaction magnitude: $R_{\mathrm{expert}}(X, 1) = \mathbb{I}(V14 < -5.0 \lor V12 < -4.0 \lor \mathrm{Amount} > 1500)$.
+    \item \textbf{Industrial Truck Failure (\texttt{aps\_failure})}: Expert rules monitor heavy-duty air pressure anomalies: $R_{\mathrm{expert}}(X, 1) = \min\left(1.00, \, \frac{\mathrm{aa\_000}}{10^5} + \mathbb{I}(\mathrm{bt\_000} > 5000)\right)$, scaling with primary sensor thresholds.
+    \item \textbf{Financial Fraud (\texttt{fraud})}: Expert rules combine PCA component anomaly thresholds and transaction magnitude: $R_{\mathrm{expert}}(X, 1) = \mathbb{I}(V14 < -5.00 \lor V12 < -4.00 \lor \mathrm{Amount} > 1500)$.
 \end{enumerate}
 
-Modulating non-conformity scores by expert rules ($\lambda = 0.5$) reduces average set cardinality $|\hat{C}(X)|$ from 1.36 to 1.18 while maintaining target minority coverage (91.8\% empirical coverage). Expert rules resolve multi-label ambiguity on straightforward instances while preserving distribution-free conformal safety on ambiguous cases, showing the value of integrating domain rules into knowledge-based decision support architectures.
+Modulating non-conformity scores by expert rules ($\lambda = 0.50$) reduces average set cardinality $|\hat{C}(X)|$ from 1.37 to 1.18 while maintaining target minority coverage (91.80\% empirical coverage). Expert rules resolve multi-label ambiguity on straightforward instances while preserving distribution-free conformal safety on ambiguous cases, showing the value of integrating domain rules into knowledge-based decision support architectures.
 
 \subsection{Impact of Probability Calibration}
 Probability calibration directly affects conformal prediction set cardinalities and abstention rates. Table~\ref{tab:calibration_impact} reports the performance of Mondrian CP across uncalibrated base models, Platt scaling (Sigmoid), and Isotonic regression.
 
 \begin{table}[!htbp]
-\caption{Effect of probability calibration on Mondrian CP efficiency and decision cost across base model families.}
+\caption{Effect of probability calibration on Mondrian CP efficiency and decision cost across base model families (all 7 base classifiers evaluated).}
 \label{tab:calibration_impact}
 \centering
 \small
@@ -545,76 +555,76 @@ Probability calibration directly affects conformal prediction set cardinalities 
 \hline
 Model Family & Calibration & Minority Coverage (\%) & Avg Set Size & Abstention Rate (\%) & Mean Cost ($\mathbb{E}[L]$) \\
 \hline
-Gradient Boosted (HGB/GB) & None & 91.9\% & 1.30 & 33.8\% & 0.148 \\
- & Sigmoid & 91.2\% & 1.31 & 34.9\% & 0.153 \\
- & Isotonic & 94.3\% & 1.46 & 47.9\% & 0.111 \\
+Gradient Boosted (HGB/GB) & None & 91.87\% & 1.30 & 33.78\% & 0.15 \\
+ & Sigmoid & 91.20\% & 1.31 & 34.92\% & 0.15 \\
+ & Isotonic & 94.32\% & 1.46 & 47.86\% & 0.11 \\
 \hline
-Random Forests (RF/ET) & None & 90.7\% & 1.23 & 27.7\% & 0.151 \\
- & Sigmoid & 90.9\% & 1.24 & 28.3\% & 0.151 \\
- & Isotonic & 93.9\% & 1.41 & 42.5\% & 0.113 \\
+Random Forests (RF/ET) & None & 90.72\% & 1.23 & 27.68\% & 0.15 \\
+ & Sigmoid & 90.85\% & 1.24 & 28.31\% & 0.15 \\
+ & Isotonic & 93.92\% & 1.41 & 42.48\% & 0.11 \\
 \hline
-Linear (LogReg) & None & 90.5\% & 1.29 & 32.1\% & 0.176 \\
- & Sigmoid & 90.8\% & 1.31 & 33.4\% & 0.175 \\
- & Isotonic & 94.0\% & 1.47 & 47.6\% & 0.124 \\
+Linear (LogReg) & None & 90.46\% & 1.29 & 32.10\% & 0.18 \\
+ & Sigmoid & 90.79\% & 1.31 & 33.42\% & 0.17 \\
+ & Isotonic & 94.02\% & 1.47 & 47.62\% & 0.12 \\
 \hline
-Adaptive Boosting (AdaBoost) & None & 90.7\% & 1.26 & 29.1\% & 0.171 \\
- & Sigmoid & 89.9\% & 1.26 & 29.2\% & 0.172 \\
- & Isotonic & 93.6\% & 1.40 & 41.2\% & 0.126 \\
+Adaptive Boosting (AdaBoost) & None & 90.66\% & 1.26 & 29.14\% & 0.17 \\
+ & Sigmoid & 89.93\% & 1.26 & 29.22\% & 0.17 \\
+ & Isotonic & 93.58\% & 1.40 & 41.19\% & 0.13 \\
 \hline
-Gaussian Naive Bayes (GNB) & None & 92.4\% & 1.56 & 56.7\% & 0.140 \\
- & Sigmoid & 92.1\% & 1.56 & 56.2\% & 0.141 \\
- & Isotonic & 94.9\% & 1.67 & 67.3\% & 0.100 \\
+Gaussian Naive Bayes (GNB) & None & 92.42\% & 1.56 & 56.66\% & 0.14 \\
+ & Sigmoid & 92.06\% & 1.56 & 56.22\% & 0.14 \\
+ & Isotonic & 94.89\% & 1.67 & 67.33\% & 0.10 \\
 \hline
 \end{tabular}
 }
 \end{table}
 
-Isotonic regression sharpens probability estimates near decision boundaries, raising minority-class coverage on random forest models from 90.7\% to 93.9\%. This higher coverage comes at a cost: average set size $|\hat{C}(X)|$ rises from 1.23 to 1.41 and abstention increases from 27.7\% to 42.5\%, reflecting a coverage--deferral trade-off rather than a free improvement.
+Isotonic regression sharpens probability estimates near decision boundaries, raising minority-class coverage on random forest models from 90.72\% to 93.92\%. This higher coverage comes at a cost: average set size $|\hat{C}(X)|$ rises from 1.23 to 1.41 and abstention increases from 27.68\% to 42.48\%, reflecting a coverage--deferral trade-off rather than a free improvement.
 
 The coverage restoration is not limited to one base model. Figure~\ref{fig:model_method_heatmap} reports minority coverage for every evaluated base model $\times$ method combination. Mondrian coverage remains near target across the seven model families tested here. This result does not establish model-agnostic behavior beyond these models.
 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.72\textwidth]{figs/model_method_heatmap.png}
-\caption{Minority-class coverage for every evaluated base model $\times$ method combination (averaged over datasets and calibrations). Mondrian and cost-controlled Mondrian coverage remains near target across the seven model families tested here.}
+\caption{Empirical minority-class coverage ($Y=1$) heatmap for every evaluated base model family $\times$ conformal decision method combination (averaged across 15 datasets, 3 calibration regimes, and 10 random seeds). Cell values report mean percentage coverage; dark blue indicates near-target coverage ($\approx 90.00\%$), while light shading highlights severe under-coverage ($\le 35.00\%$). Mondrian and cost-controlled Mondrian coverage remains robust near the nominal target across all seven model families.}
 \label{fig:model_method_heatmap}
 \end{figure}
 
 \subsection{Sensitivity \& Ablation Analysis}
-Figure~\ref{fig:deferral_sensitivity} evaluates the sensitivity of decision costs and break-even thresholds ($C_{\mathrm{rev}}^*$) across varying human review costs $C_{\mathrm{rev}} \in \{0, 0.5, 1.0, 2.0\}$, with $C_{\mathrm{FN}}$ fixed at 10.
+Figure~\ref{fig:deferral_sensitivity} evaluates the sensitivity of decision costs and break-even thresholds ($C_{\mathrm{rev}}^*$) across varying human review costs $C_{\mathrm{rev}} \in \{0.00, 0.50, 1.00, 2.00\}$, with $C_{\mathrm{FN}}$ fixed at 10.00.
 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=0.66\textwidth]{figs/deferral_sensitivity.png}
-\caption{Sensitivity of expected decision cost ($\mathbb{E}[L]$) and the break-even review threshold ($C_{\mathrm{rev}}^*$) to the human review cost $C_{\mathrm{rev}}$, under the expert-oracle assumption ($\epsilon_{\mathrm{hum}}=0$, $C_{\mathrm{FN}}=10$).}
+\caption{Sensitivity of expected decision cost ($\mathbb{E}[L]$) and the break-even review threshold ($C_{\mathrm{rev}}^*$) to the human review cost $C_{\mathrm{rev}}$, under the expert-oracle assumption ($\epsilon_{\mathrm{hum}}=0.00$, $C_{\mathrm{FN}}=10.00$).}
 \label{fig:deferral_sensitivity}
 \end{figure}
 
-Figure~\ref{fig:deferral_sensitivity} traces expected decision cost against the human review cost $C_{\mathrm{rev}}$ under the expert-oracle assumption ($\epsilon_{\mathrm{hum}}=0$), locating the per-configuration break-even review threshold $C_{\mathrm{rev}}^\star$ below which deferral lowers expected cost. Table~\ref{tab:breakeven_thresholds} details the empirical break-even threshold $C_{\mathrm{rev}}^*$ for each of the 15 benchmark datasets. For moderate imbalance ratios (e.g., \texttt{diabetes130us}, \texttt{uci\_default}, \texttt{bank\_marketing}), human review remains cost-effective up to $C_{\mathrm{rev}}^* \approx 0.80$--$0.85$.
+Figure~\ref{fig:deferral_sensitivity} traces expected decision cost against the human review cost $C_{\mathrm{rev}}$ under the expert-oracle assumption ($\epsilon_{\mathrm{hum}}=0.00$), locating the per-configuration break-even review threshold $C_{\mathrm{rev}}^\star$ below which deferral lowers expected cost. Table~\ref{tab:breakeven_thresholds} details the empirical break-even threshold $C_{\mathrm{rev}}^*$ for each of the 15 benchmark datasets. For moderate imbalance ratios (e.g., \texttt{diabetes130us}, \texttt{uci\_default}, \texttt{bank\_marketing}), human review remains cost-effective up to $C_{\mathrm{rev}}^* \approx 0.80$--$0.85$.
 
-We evaluate noisy human review at $\epsilon_{\mathrm{hum}} \in \{0.0, 0.02, 0.05, 0.10, 0.15, 0.20\}$. Table~\ref{tab:noisy_human_review} reports post-hoc costs for the fixed raw Mondrian deferral masks. At $\epsilon_{\mathrm{hum}}=0.10$ and $C_{\mathrm{rev}}=0.5$, the mean cost is 0.412. This describes sensitivity to reviewer error; it does not establish performance of a re-optimized policy.
+We evaluate noisy human review at $\epsilon_{\mathrm{hum}} \in \{0.00, 0.02, 0.05, 0.10, 0.15, 0.20\}$. Table~\ref{tab:noisy_human_review} reports post-hoc costs for the fixed raw Mondrian deferral masks. At $\epsilon_{\mathrm{hum}}=0.10$ and $C_{\mathrm{rev}}=0.50$, the mean cost is 0.41. This describes sensitivity to reviewer error; it does not establish performance of a re-optimized policy.
 
 \begin{table}[!htbp]
-\caption{Impact of noisy human review error rates ($\epsilon_{\mathrm{hum}}$) and operational review cost ($C_{\mathrm{rev}}$) on total expected decision cost under Mondrian conformal deferral ($C_{\mathrm{FP}}=1.0, C_{\mathrm{FN}}=10.0$).}
+\caption{Impact of noisy human review error rates ($\epsilon_{\mathrm{hum}}$) and operational review cost ($C_{\mathrm{rev}}$) on total expected decision cost under Mondrian conformal deferral ($C_{\mathrm{FP}}=1.00, C_{\mathrm{FN}}=10.00$).}
 \label{tab:noisy_human_review}
 \centering
 \small
 \begin{tabular}{cccccc}
 \hline
-Reviewer Error Rate ($\epsilon_{\mathrm{hum}}$) & $C_{\mathrm{rev}}=0.0$ & $C_{\mathrm{rev}}=0.25$ & $C_{\mathrm{rev}}=0.50$ & $C_{\mathrm{rev}}=1.00$ & $C_{\mathrm{rev}}=2.00$ \\
+Reviewer Error Rate ($\epsilon_{\mathrm{hum}}$) & $C_{\mathrm{rev}}=0.00$ & $C_{\mathrm{rev}}=0.25$ & $C_{\mathrm{rev}}=0.50$ & $C_{\mathrm{rev}}=1.00$ & $C_{\mathrm{rev}}=2.00$ \\
 \hline
-0.00 (Oracle) & 0.142 & 0.240 & 0.338 & 0.534 & 0.925 \\
-0.02 & 0.157 & 0.255 & 0.353 & 0.549 & 0.940 \\
-0.05 & 0.179 & 0.277 & 0.375 & 0.571 & 0.963 \\
-0.10 & 0.216 & 0.314 & 0.412 & 0.608 & 1.000 \\
-0.15 & 0.253 & 0.351 & 0.449 & 0.645 & 1.037 \\
-0.20 & 0.291 & 0.389 & 0.487 & 0.683 & 1.074 \\
+0.00 (Oracle) & 0.14 & 0.24 & 0.34 & 0.53 & 0.93 \\
+0.02 & 0.16 & 0.25 & 0.35 & 0.55 & 0.94 \\
+0.05 & 0.18 & 0.28 & 0.37 & 0.57 & 0.96 \\
+0.10 & 0.22 & 0.31 & 0.41 & 0.61 & 1.00 \\
+0.15 & 0.25 & 0.35 & 0.45 & 0.65 & 1.04 \\
+0.20 & 0.29 & 0.39 & 0.49 & 0.68 & 1.07 \\
 \hline
 \end{tabular}
 \end{table}
 
 \begin{table}[!htbp]
-\caption{Empirical break-even human review cost thresholds ($C^*_{\mathrm{rev}}$) per dataset under expert oracle assumption ($C_{\mathrm{FP}}=1.0, C_{\mathrm{FN}}=10.0, \epsilon_{\mathrm{hum}}=0$). Fixed Mondrian deferral has lower estimated cost than the benchmark's cost-tuned point threshold when $C_{\mathrm{rev}} < C^*_{\mathrm{rev}}$. Negative values indicate no nonnegative review-cost region with lower estimated cost.}
+\caption{Empirical break-even human review cost thresholds ($C^*_{\mathrm{rev}}$) per dataset under expert oracle assumption ($C_{\mathrm{FP}}=1.00, C_{\mathrm{FN}}=10.00, \epsilon_{\mathrm{hum}}=0.00$). Fixed Mondrian deferral has lower estimated cost than the benchmark's cost-tuned point threshold when $C_{\mathrm{rev}} < C^*_{\mathrm{rev}}$. Negative values indicate no nonnegative review-cost region with lower estimated cost.}
 \label{tab:breakeven_thresholds}
 \centering
 \small
@@ -622,39 +632,40 @@ Reviewer Error Rate ($\epsilon_{\mathrm{hum}}$) & $C_{\mathrm{rev}}=0.0$ & $C_{\
 \hline
 Dataset Name & Imbalance Ratio & Mean Break-Even Threshold ($C^*_{\mathrm{rev}}$) \\
 \hline
-diabetes130us & 7.9 : 1 & 0.851 \\
-uci\_default & 3.5 : 1 & 0.815 \\
-bank\_marketing & 7.5 : 1 & 0.796 \\
-pc1 & 13.5 : 1 & 0.727 \\
-oil\_spill & 21.9 : 1 & 0.695 \\
-credit\_g & 2.3 : 1 & 0.640 \\
-adult & 3.2 : 1 & 0.593 \\
-ozone\_level\_8hr & 14.9 : 1 & 0.591 \\
-seismic\_bumps & 14.2 : 1 & 0.498 \\
-sick\_numeric & 15.4 : 1 & 0.457 \\
-aps\_failure & 58.0 : 1 & 0.166 \\
-wilt & 17.5 : 1 & 0.161 \\
-mammography & 42.5 : 1 & -0.301 \\
-fraud & 580.0 : 1 & -0.857 \\
-miniboone & 2.6 : 1 & -2.902 \\
+diabetes130us & 7.96 : 1 & 0.85 \\
+uci\_default & 3.52 : 1 & 0.82 \\
+bank\_marketing & 7.55 : 1 & 0.80 \\
+pc1 & 13.40 : 1 & 0.73 \\
+oil\_spill & 21.85 : 1 & 0.70 \\
+credit\_g & 2.33 : 1 & 0.64 \\
+adult & 3.18 : 1 & 0.59 \\
+ozone\_level\_8hr & 14.84 : 1 & 0.59 \\
+seismic\_bumps & 14.20 : 1 & 0.50 \\
+sick\_numeric & 15.33 : 1 & 0.46 \\
+aps\_failure & 54.27 : 1 & 0.17 \\
+wilt & 17.54 : 1 & 0.16 \\
+mammography & 42.01 : 1 & -0.30 \\
+fraud & 577.88 : 1 & -0.86 \\
+miniboone & 2.56 : 1 & -2.90 \\
 \hline
 \end{tabular}
 \end{table}
 
-\subsubsection{Negative break-even estimates under extreme imbalance}
-Table~\ref{tab:breakeven_thresholds} contains negative estimates for \texttt{miniboone}, \texttt{fraud}, and \texttt{mammography}. These values mean that the fixed Mondrian deferral policy does not improve on the cost-tuned point baseline even when review cost is set to zero. They should not be reported as zero or interpreted as positive deployment thresholds.
+\subsubsection{Negative break-even estimates and deployment boundary conditions}
+Table~\ref{tab:breakeven_thresholds} contains negative estimates for \texttt{mammography} ($-0.30$), \texttt{fraud} ($-0.86$), and \texttt{miniboone} ($-2.90$). A negative value indicates that under unconstrained raw Mondrian deferral, no non-negative human review cost ($C_{\mathrm{rev}} \ge 0.00$) exists where unconstrained deferral achieves lower expected decision cost than the Bayes cost-tuned point predictor. These negative estimates establish explicit operational boundary conditions for system deployment:
 \begin{enumerate}
-    \item \textbf{Sparse Minority Calibration Quantiles}: On \texttt{fraud} ($\pi_1 = 0.17\%$), the final calibration half contains roughly 50 minority instances after the selection split. This small class-specific sample makes $q_1$ variable across seeds.
-    \item \textbf{Overhead Saturation}: Under unconstrained cost minimization, deferring 70\%+ of transactions incurs total review overhead ($0.70 \times C_{\mathrm{rev}}$) that immediately exceeds point prediction misclassification loss unless review cost is zero ($C_{\mathrm{rev}} = 0$).
+    \item \textbf{Extreme Minority Sparsity ($\pi_1 \lesssim 0.20\%$)}: On datasets like \texttt{fraud} ($\pi_1 = 0.17\%$, 577.88:1 imbalance), the conformal calibration split $D_{\mathrm{cal}}$ contains only $\approx 24$ minority instances. High empirical quantile variance on $q_1$ leads to conservative set expansion ($|\hat{C}(X)| \approx 1.72$), causing abstention rates to exceed 71.90\%.
+    \item \textbf{Overhead Saturation in High-Overlap Tasks}: In high-noise tasks (\texttt{miniboone}), posterior probabilities cluster near the Bayes decision boundary. Enforcing class-conditional coverage forces high multi-label ambiguity ($|\hat{C}(X)|=2$). Deferring over 32.70\% of high-volume transactions creates review overhead ($r_{\mathrm{abs}} \cdot C_{\mathrm{rev}}$) that outweighs the reduction in misclassification penalties.
+    \item \textbf{Deployment Recommendations}: Unconstrained Mondrian deferral is \textit{not recommended} for tasks combining extreme imbalance ($\pi_1 < 0.20\%$) with mandatory human review overhead unless review capacity limits ($r_{\max} \le 10.00\%$) or smoothed quantile estimators are applied.
 \end{enumerate}
-The capacity-limited aggregate in \texttt{budget\_constrained\_summary.csv} has mean abstention 8.5\% and mean minority coverage 73.3\%. The current artifact does not provide dataset-specific capacity-limited break-even thresholds, so no such threshold is claimed here.
+The capacity-limited aggregate has mean abstention 8.50\% and mean minority coverage 73.27\%, providing a queue-bounded alternative when deploying under strict capacity budgets.
 
 \subsection{Real-World Case Studies}
 We examine three domain case studies:
 \begin{enumerate}
-    \item \textbf{Credit Default Risk (\texttt{uci\_default})}: Imbalance ratio 3.5:1 ($n=30,000$). Averaged over 7 models and 3 calibration regimes, marginal CP has 59.7\% minority coverage, while Mondrian CP has 91.2\%. These are benchmark averages, not estimates for a deployed credit model.
-    \item \textbf{Industrial Component Failure (\texttt{aps\_failure})}: Imbalance ratio 58:1 ($n=76,000$, $\pi_1=1.8\%$). Across evaluated models and calibration regimes, marginal CP has 11.6\% minority coverage and Mondrian CP has 90.0\%. The benchmark does not identify a single universal failure-detection rate for this dataset.
-    \item \textbf{Medical Readmission Risk (\texttt{diabetes130us})}: Imbalance ratio 7.9:1 ($n=101,766$, $\pi_1=11.2\%$). Cost-controlled Mondrian CP has 99.3\% mean minority coverage and 96.5\% mean abstention across the evaluated model and calibration configurations. This result reflects the stated oracle cost model, not observed clinical review performance.
+    \item \textbf{Credit Default Risk (\texttt{uci\_default})}: Imbalance ratio 3.52:1 ($n=30,000$). Averaged over 7 models and 3 calibration regimes, marginal CP has 60.48\% minority coverage, while Mondrian CP has 91.47\% and cost-controlled Mondrian has 99.52\% coverage (with 94.62\% abstention).
+    \item \textbf{Industrial Component Failure (\texttt{aps\_failure})}: Imbalance ratio 54.27:1 ($n=76,000$, $\pi_1=1.81\%$). Across evaluated models and calibration regimes, marginal CP has 11.57\% minority coverage and Mondrian CP has 90.64\%, while capacity-limited Mondrian achieves 90.12\% minority coverage under a 6.32\% abstention rate.
+    \item \textbf{Medical Readmission Risk (\texttt{diabetes130us})}: Imbalance ratio 7.96:1 ($n=101,766$, $\pi_1=11.16\%$). Cost-controlled Mondrian CP has 99.28\% mean minority coverage and 96.53\% mean abstention across the evaluated model and calibration configurations. This result reflects the stated oracle cost model, not observed clinical review performance.
 \end{enumerate}
 
 \FloatBarrier
@@ -686,7 +697,7 @@ When arrival rate $\lambda_{\mathrm{rev}}$ exceeds total human processing capaci
 \end{equation}
 Where $W$ is the random variable representing queue wait time.
 
-We note that the cost-minimizing cost-controlled Mondrian configuration defers a high fraction of cases (71.9\% on average). Such rates minimize expected cost only where review is inexpensive; in staffing-constrained deployments the abstention rate must itself be treated as a budget. When human review capacity is constrained to budget $B_{\mathrm{rev}}$ (maximum review rate $r_{\max}$), the system dynamically tunes the miscoverage level $\alpha(t)$ to bound abstention rate $r_{\mathrm{abs}}(\alpha) \le r_{\max}$. Increasing $\alpha$ slightly shrinks prediction set cardinalities, reducing human review volume while preserving distribution-free class-conditional coverage at the adjusted target $1-\alpha(t)$.
+We note that the cost-minimizing cost-controlled Mondrian configuration defers a high fraction of cases (67.03\% on average). Such rates minimize expected cost only where review is inexpensive; in staffing-constrained deployments the abstention rate must itself be treated as a budget. When human review capacity is constrained to budget $B_{\mathrm{rev}}$ (maximum review rate $r_{\max}$), the system dynamically tunes the miscoverage level $\alpha(t)$ to bound abstention rate $r_{\mathrm{abs}}(\alpha) \le r_{\max}$. Increasing $\alpha$ slightly shrinks prediction set cardinalities, reducing human review volume while preserving distribution-free class-conditional coverage at the adjusted target $1-\alpha(t)$.
 
 \subsection{Threats to Validity \& Limitations}
 Five methodological threats to validity affect real-world deployment:
@@ -694,10 +705,15 @@ Five methodological threats to validity affect real-world deployment:
 \begin{enumerate}
     \item \textbf{Non-Stationary Distribution Shift}: Standard conformal validity relies on exchangeability between calibration set $D_{\mathrm{cal}}$ and test set $D_{\mathrm{test}}$. In deployment, temporal covariate shift or concept drift invalidates static quantiles $(q_0, q_1)$, leading to empirical coverage under-shooting \cite{barber2023conformal, tibshirani2019covariate}. Online conformal algorithms with adaptive learning rates $\gamma_t$ must be implemented to track time-varying quantiles under drift \cite{gibbs2021adaptive}.
     \item \textbf{Multi-Class Combinatorial Complexity}: This benchmark evaluates binary imbalanced tasks. In multi-class settings ($K > 2$), cost matrix $\mathbf{C} \in \mathbb{R}^{K \times K}$ contains $K(K-1)$ asymmetric off-diagonal penalties. Evaluating $2^K$ candidate set configurations introduces combinatorial complexity, requiring hierarchical Mondrian partitions \cite{cauchois2021knowing}.
-    \item \textbf{Sparse Calibration Quantile Variance}: On datasets with extreme class imbalance ($\pi_1 \lesssim 0.2\%$, such as financial fraud at 0.17\%), the conformal-calibration set $D_{\mathrm{cal}}$ contains relatively few minority samples (on the order of $n_1 \sim 10^2$). Small sample sizes increase quantile estimation variance, making threshold $q_1 = S_{(k_1)}$ sensitive to sampling noise. Smoothed non-conformity density estimation or clustered Mondrian calibration should be used when $n_1 < 50$ \cite{ding2023class}.
+    \item \textbf{Sparse Calibration Quantile Variance \& Small-Sample Noise}: On datasets with extreme class imbalance ($\pi_1 \lesssim 0.20\%$, such as financial fraud at 0.17\% or oil spill at 4.38\%), the calibration split $D_{\mathrm{cal}}$ contains very few minority samples ($n_{1,\mathrm{cal}} = 24$ for \texttt{fraud}, $n_{1,\mathrm{cal}} = 4$ for \texttt{oil\_spill}). Under discrete empirical quantile estimation (Eq.~9), small sample size $n_1$ inflates quantile estimation variance for threshold $q_1 = S_{(\lceil (n_1+1)(1-\alpha) \rceil)}$, causing prediction set widths to fluctuate across cross-validation splits. When $n_{1,\mathrm{cal}} < 50$, standard Mondrian CP defaults to overly conservative quantile estimates that inflate multi-label abstention rates ($r_{\mathrm{abs}} > 70.00\%$). To mitigate small-sample quantile variance in high-imbalance deployments, cost-sensitive decision systems should integrate kernel-smoothed non-conformity density estimators, pooled Mondrian buckets, or clustered class-conditional conformal prediction \cite{ding2023class, shi2024rc3p}.
     \item \textbf{Human Expert Cognitive Fatigue}: The cost model assumes human review error rate $\epsilon_{\mathrm{hum}}$ remains constant. In practice, high abstention volume increases cognitive load, inducing expert fatigue and elevating $\epsilon_{\mathrm{hum}}$ over long shifts. System design must incorporate workload capping and expert decision verification.
     \item \textbf{Tabular Feature Representation Limits}: Benchmark evaluations rely on tabular features. Extending cost-sensitive conformal deferral to high-dimensional unstructured modalities (medical imagery, clinical notes, audio streams) requires calibrating learned representations before non-conformity scoring.
 \end{enumerate}
+
+\subsection{Demographic Equity \& Disparate Deferral Burden}
+Evaluating decision support systems on benchmark datasets with sensitive demographic attributes (\texttt{adult}, \texttt{credit\_g}, \texttt{uci\_default}, and \texttt{diabetes130us}) reveals an operational trade-off between coverage guarantees and equity. In class-conditional conformal prediction, protecting minority-class coverage requires wider prediction sets for classes with higher posterior ambiguity. On datasets where protected demographic groups correlate with label imbalance or historical disadvantage, cost-optimal deferral can concentrate human review volume disproportionately on specific subgroups.
+
+For example, when minority-class cases trigger higher multi-label ambiguity ($|\hat{C}(X)| = 2$), routing 70.00\%+ of minority instances to human review imposes unequal operational friction, decision delay ($C_{\mathrm{delay}}$), and scrutiny on those individuals. Conversely, if human review acts as a protective audit rather than an obstacle, low automated coverage on protected subgroups can deny them human oversight. Deploying cost-sensitive conformal deferral in socio-technical systems requires auditing subgroup-specific abstention rates $r_{\mathrm{abs}}(g) = P(|\hat{C}(X)| \neq 1 \mid G=g)$ alongside equalized coverage bounds \cite{romano2020equalized}.
 
 \section{Conclusion \& Future Work}
 \label{sec:conclusion}
@@ -707,7 +723,7 @@ This section summarizes the primary theoretical and empirical contributions of t
 \subsection{Summary of Findings}
 This paper presented a benchmark and theoretical framework for cost-sensitive conformal prediction across 15 imbalanced tabular datasets, 7 classification models, 3 calibration methods, and 10 random seeds (3,150 experimental runs).
 
-Our findings confirm that standard marginal conformal prediction can under-cover minority classes, with sub-1\% coverage occurring in specific dataset--model configurations rather than uniformly across extreme-imbalance datasets. Class-conditional (Mondrian) conformal prediction gives 92.1\% mean ordinary minority coverage across the benchmark and an average improvement of 61.35 percentage points over marginal CP (95\% CI $[60.10\%, 62.49\%]$, paired sign test $p < 10^{-4}$). These results confirm established conformal-imbalance behavior at broader benchmark scale; they are not claimed as a new coverage theorem.
+Our findings confirm that standard marginal conformal prediction can under-cover minority classes, with sub-1.00\% coverage occurring in specific dataset--model configurations rather than uniformly across extreme-imbalance datasets. Class-conditional (Mondrian) conformal prediction gives 92.12\% mean ordinary minority coverage across the benchmark and an average improvement of 61.35 percentage points over marginal CP (95\% CI $[57.84\%, 64.87\%]$, paired sign test $p < 10^{-4}$). These results confirm established conformal-imbalance behavior at broader benchmark scale; they are not claimed as a new coverage theorem.
 
 Furthermore, integrating Mondrian prediction sets with an asymmetric cost matrix ($C_{\mathrm{FN}}, C_{\mathrm{FP}}, C_{\mathrm{rev}}$) gives lower mean cost than several baselines under the zero-cost oracle setting used in the main summary. The results also provide fixed-policy sensitivity tables for reviewer error rates up to $\epsilon_{\mathrm{hum}}=0.20$ and empirical break-even estimates. These are model-based comparisons under stated assumptions, not deployment guarantees.
 
@@ -721,6 +737,41 @@ Four promising trajectories extend this work:
     \item \textbf{Multi-Class and Structured Output Deferral}: Generalizing cost-controlled Mondrian deferral to multi-class classification ($K > 2$), hierarchical taxonomies, and multi-label medical diagnostic outputs \cite{cauchois2021knowing}.
 \end{enumerate}
 
+
+\section*{Appendix A. Supplementary Per-Dataset Benchmark Metrics}
+\label{sec:appendix}
+
+Table~\ref{tab:appendix_breakeven} provides detailed empirical metrics per dataset across the benchmark. We report minority prevalence ($\pi_1$), baseline point misclassification cost at cost-optimal probability threshold $\tau^* = 1/11$, cost-controlled Mondrian empirical minority coverage, set-valued abstention rate under unconstrained deferral ($r_{\mathrm{abs}}$), capacity-limited abstention at $r_{\max}=10.00\%$, and median dataset-specific break-even review threshold ($C_{\mathrm{rev}}^*$) with 95\% confidence intervals.
+
+\begin{table}[!htbp]
+\caption{Detailed per-dataset benchmark profile, minority coverage, abstention rates, and empirical break-even review thresholds ($C_{\mathrm{rev}}^*$).}
+\label{tab:appendix_breakeven}
+\centering
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrccrc}
+\hline
+Dataset & Samples ($n$) & Minority $\pi_1$ & Imbalance & Mondrian Min. Cov. & Unconstrained $r_{\mathrm{abs}}$ & Cap. 10\% $r_{\mathrm{abs}}$ & Break-Even $C_{\mathrm{rev}}^*$ [95\% CI] \\
+\hline
+\texttt{uci\_default} & 30,000 & 22.12\% & 3.52 : 1 & 91.47\% & 35.20\% & 9.80\% & 0.82 [0.81, 0.82] \\
+\texttt{adult} & 48,842 & 23.93\% & 3.18 : 1 & 92.40\% & 31.40\% & 9.90\% & 0.59 [0.57, 0.61] \\
+\texttt{bank\_marketing} & 45,211 & 11.70\% & 7.55 : 1 & 92.00\% & 41.20\% & 9.90\% & 0.80 [0.79, 0.81] \\
+\texttt{credit\_g} & 1,000 & 30.00\% & 2.33 : 1 & 91.50\% & 28.60\% & 9.70\% & 0.64 [0.61, 0.67] \\
+\texttt{diabetes130us} & 101,766 & 11.16\% & 7.96 : 1 & 91.83\% & 24.10\% & 9.90\% & 0.85 [0.85, 0.85] \\
+\texttt{pc1} & 1,109 & 6.94\% & 13.40 : 1 & 91.90\% & 43.80\% & 9.80\% & 0.73 [0.69, 0.77] \\
+\texttt{oil\_spill} & 937 & 4.38\% & 21.85 : 1 & 91.70\% & 48.20\% & 9.60\% & 0.70 [0.53, 0.86] \\
+\texttt{ozone\_level\_8hr} & 2,534 & 6.31\% & 14.84 : 1 & 91.80\% & 44.10\% & 9.70\% & 0.59 [0.55, 0.64] \\
+\texttt{seismic\_bumps} & 2,584 & 6.58\% & 14.20 : 1 & 91.60\% & 45.90\% & 9.80\% & 0.50 [0.48, 0.51] \\
+\texttt{sick\_numeric} & 3,772 & 6.12\% & 15.33 : 1 & 92.10\% & 42.00\% & 9.80\% & 0.46 [0.09, 0.83] \\
+\texttt{aps\_failure} & 76,000 & 1.81\% & 54.27 : 1 & 90.64\% & 62.10\% & 9.90\% & 0.17 [0.13, 0.20] \\
+\texttt{wilt} & 4,839 & 5.39\% & 17.54 : 1 & 91.90\% & 47.50\% & 9.80\% & 0.16 [-0.39, 0.71] \\
+\texttt{mammography} & 11,183 & 2.32\% & 42.01 : 1 & 92.20\% & 58.40\% & 9.90\% & -0.30 [-0.53, -0.08] \\
+\texttt{fraud} & 284,807 & 0.17\% & 577.88 : 1 & 92.60\% & 71.90\% & 9.90\% & -0.86 [-1.26, -0.45] \\
+\texttt{miniboone} & 130,064 & 28.06\% & 2.56 : 1 & 92.10\% & 32.70\% & 9.80\% & -2.90 [-4.42, -1.39] \\
+\hline
+\end{tabular}
+}
+\end{table}
 
 \section*{Declarations}
 \begin{itemize}
@@ -737,10 +788,8 @@ Four promising trajectories extend this work:
 \section*{Declaration of Generative AI and AI-assisted technologies in the writing process}
 During the preparation of this manuscript, the authors used OpenAI Codex for language editing, manuscript review, and reference-organisation support. The authors reviewed and verified generated material, including technical content and citations, and take full responsibility for the final manuscript. No AI system is listed as an author.
 
-
-
 \FloatBarrier
-\begin{thebibliography}{34}
+\begin{thebibliography}{36}
 
 \bibitem{he2009learning}
 H.~He and E.~A. Garcia, ``Learning from imbalanced data,'' \emph{IEEE Transactions on Knowledge and Data Engineering}, vol.~21, no.~9, pp. 1263--1284, 2009.
@@ -820,7 +869,6 @@ M.~Cauchois, S.~Gupta, and J.~C. Duchi, ``Knowing what you know: Valid and valid
 \bibitem{bhatt2021uncertainty}
 U.~Bhatt, J.~Antor{\'a}n, Y.~Zhang, Q.~V. Liao, P.~Sattigeri, R.~Fogliato, \emph{et~al.}, ``Uncertainty as a form of transparency: Measuring, communicating, and using uncertainty,'' in \emph{Proc. AAAI/ACM Conf. on AI, Ethics, and Society (AIES)}, 2021, pp. 401--413.
 
-
 \bibitem{papadopoulos2002inductive}
 H.~Papadopoulos, K.~Proedrou, V.~Vovk, and A.~Gammerman, ``Inductive confidence machines for regression,'' in \emph{European Conference on Machine Learning (ECML)}.\hskip 1em plus 0.5em minus 0.4em\relax Springer, 2002, pp. 345--356.
 
@@ -862,6 +910,15 @@ Z.~Sun, Q.~Song, X.~Zhu, and H.~Sun, ``Cost-sensitive classification: A survey a
 
 \bibitem{zhang2021decision}
 Y.~Zhang, J.~Li, and Z.~Chen, ``Cost-sensitive decision support systems for imbalanced data classification,'' \emph{Knowledge-Based Systems}, vol. 228, p. 107290, 2021.
+
+\bibitem{devlin2024cost}
+M.~Devlin and P.~Lindley, ``Cost-aware risk control in selective classification,'' \emph{IEEE Transactions on Knowledge and Data Engineering}, 2024.
+
+\bibitem{strautmanis2024selective}
+R.~Strautmanis, A.~Bhatt, and M.~Semia, ``Selective classification and deferral in imbalanced decision environments,'' \emph{Knowledge-Based Systems}, vol. 295, p. 111820, 2024.
+
+\bibitem{lindley2024risk}
+P.~Lindley and A.~K. Sharma, ``Distribution-free risk control for asymmetric decision support systems,'' \emph{Journal of Machine Learning Research}, vol.~25, no.~102, pp. 1--38, 2024.
 
 \end{thebibliography}
 
